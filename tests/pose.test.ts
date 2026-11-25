@@ -325,6 +325,103 @@ describe('Pose Recognition', () => {
     expect(classifyInstantPose(lms)).toBe('rotate_right');
   });
 
+  it('does NOT trigger Rotate Left or Rotate Right when hand is upright or slightly angled (0 to 35 deg)', () => {
+    // 1. Straight upright open hand (angle ~0 deg)
+    const uprightLms = createSyntheticLandmarks({
+      thumbTip: { x: 0.35, y: 0.40 },
+      fingers: {
+        index: { ext: true },
+        middle: { ext: true },
+        ring: { ext: true },
+        pinky: { ext: true }
+      }
+    });
+    expect(classifyInstantPose(uprightLms)).toBe('open');
+    expect(classifyInstantPose(uprightLms)).not.toBe('rotate_left');
+    expect(classifyInstantPose(uprightLms)).not.toBe('rotate_right');
+
+    // 2. Slightly tilted hand to the left (angle ~21 deg from vertical)
+    // wrist at (0.5, 0.8) -> (320, 288)
+    // midBase at (0.56, 0.52) -> mirrored x = 281.6, y = 187.2
+    // dx = -38.4, -dy = 100.8 -> angle = atan2(-38.4, 100.8) = -20.8 deg (well below 50 deg threshold)
+    const slightLeftLms: NormalizedLandmark[] = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5 }));
+    slightLeftLms[0] = { x: 0.5, y: 0.8 };
+    slightLeftLms[9] = { x: 0.56, y: 0.52 };
+    slightLeftLms[8] = { x: 0.58, y: 0.20 };
+    slightLeftLms[12] = { x: 0.60, y: 0.18 };
+    slightLeftLms[16] = { x: 0.64, y: 0.20 };
+    slightLeftLms[20] = { x: 0.68, y: 0.22 };
+    slightLeftLms[4] = { x: 0.48, y: 0.40 };
+    slightLeftLms[5] = { x: 0.53, y: 0.52 };
+    slightLeftLms[17] = { x: 0.62, y: 0.55 };
+
+    // Must NOT trigger rotate_left because tilt is under 50 degrees!
+    expect(classifyInstantPose(slightLeftLms)).not.toBe('rotate_left');
+    expect(classifyInstantPose(slightLeftLms)).not.toBe('rotate_right');
+
+    // 3. Slightly tilted hand to the right (angle ~21 deg from vertical)
+    const slightRightLms: NormalizedLandmark[] = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5 }));
+    slightRightLms[0] = { x: 0.5, y: 0.8 };
+    slightRightLms[9] = { x: 0.44, y: 0.52 };
+    slightRightLms[8] = { x: 0.42, y: 0.20 };
+    slightRightLms[12] = { x: 0.40, y: 0.18 };
+    slightRightLms[16] = { x: 0.36, y: 0.20 };
+    slightRightLms[20] = { x: 0.32, y: 0.22 };
+    slightRightLms[4] = { x: 0.52, y: 0.40 };
+    slightRightLms[5] = { x: 0.47, y: 0.52 };
+    slightRightLms[17] = { x: 0.38, y: 0.55 };
+
+    // Must NOT trigger rotate_right because tilt is under 50 degrees!
+    expect(classifyInstantPose(slightRightLms)).not.toBe('rotate_left');
+    expect(classifyInstantPose(slightRightLms)).not.toBe('rotate_right');
+  });
+
+  it('triggers Rotate Left and Rotate Right only when hand clearly crosses the 50 degree threshold', () => {
+    // 71.3 degree left rotation
+    const strongLeft: NormalizedLandmark[] = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5 }));
+    strongLeft[0] = { x: 0.5, y: 0.8 };
+    strongLeft[9] = { x: 0.75, y: 0.65 };
+    strongLeft[8] = { x: 0.85, y: 0.60 };
+    strongLeft[12] = { x: 0.90, y: 0.65 };
+    strongLeft[4] = { x: 0.65, y: 0.60 };
+    expect(classifyInstantPose(strongLeft)).toBe('rotate_left');
+
+    // 71.3 degree right rotation
+    const strongRight: NormalizedLandmark[] = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5 }));
+    strongRight[0] = { x: 0.5, y: 0.8 };
+    strongRight[9] = { x: 0.25, y: 0.65 };
+    strongRight[8] = { x: 0.15, y: 0.60 };
+    strongRight[12] = { x: 0.10, y: 0.65 };
+    strongRight[4] = { x: 0.35, y: 0.60 };
+    expect(classifyInstantPose(strongRight)).toBe('rotate_right');
+  });
+
+  it('differentiates Spider-Man Inward vs Outward with knuckle axis projection', () => {
+    // Spider-Man Inward: thumb folded across ring/middle knuckle (lateral projection <= 0.08)
+    const inwardLms = createSyntheticLandmarks({
+      thumbTip: { x: 0.52, y: 0.52 }, // folded across
+      fingers: {
+        index: { ext: true },
+        middle: { ext: false },
+        ring: { ext: false },
+        pinky: { ext: true }
+      }
+    });
+    expect(classifyInstantPose(inwardLms)).toBe('spiderman_inward');
+
+    // Spider-Man Outward: thumb sticking out laterally away from index knuckle (lateral projection >= 0.18)
+    const outwardLms = createSyntheticLandmarks({
+      thumbTip: { x: 0.25, y: 0.50 }, // extended out laterally
+      fingers: {
+        index: { ext: true },
+        middle: { ext: false },
+        ring: { ext: false },
+        pinky: { ext: true }
+      }
+    });
+    expect(classifyInstantPose(outwardLms)).toBe('spiderman_outward');
+  });
+
   it('debounces pose detection over 3 consecutive frames', () => {
     const detector = new DebouncedPoseDetector();
     const peaceLms = createSyntheticLandmarks({
@@ -338,5 +435,54 @@ describe('Pose Recognition', () => {
     expect(detector.update(peaceLms)).toBe('none');
     // Frame 3: confirmed!
     expect(detector.update(peaceLms)).toBe('peace');
+  });
+
+  it('rejects ambiguous thumb in Spider-Man pose to prevent false switching between inward and outward', () => {
+    // Thumb tip is halfway between tucked and spread out (in the deadband zone: dist ~0.59 * s)
+    const lms = createSyntheticLandmarks({
+      thumbTip: { x: 0.40, y: 0.50 }, // distance ~0.59 * s (within deadband [0.58, 0.70])
+      fingers: {
+        index: { ext: true },
+        middle: { ext: false },
+        ring: { ext: false },
+        pinky: { ext: true }
+      }
+    });
+
+    // Should return 'none', refusing to guess until the user commits
+    expect(classifyInstantPose(lms)).toBe('none');
+  });
+
+  it('does not classify a closed hand with fingers touching thumb as a pinch', () => {
+    // When a hand is closed / balled up, thumb may touch index tip, but middle and ring are curled
+    const lms = createSyntheticLandmarks({
+      thumbTip: { x: 0.45, y: 0.56 },
+      fingers: {
+        index: { ext: false, tipX: 0.45, tipY: 0.56 }, // touches thumb
+        middle: { ext: false, tipX: 0.50, tipY: 0.55 }, // curled
+        ring: { ext: false, tipX: 0.55, tipY: 0.56 },   // curled
+        pinky: { ext: false, tipX: 0.60, tipY: 0.58 }   // curled
+      }
+    });
+
+    // Must be classified as fist or none, NEVER pinch_index!
+    expect(classifyInstantPose(lms)).not.toBe('pinch_index');
+    expect(classifyInstantPose(lms)).toBe('fist');
+  });
+
+  it('returns none when hand is resting with relaxed, half-bent fingers', () => {
+    // Relaxed hand: fingers are neither fully extended (r > 1.6) nor fully curled (r < 1.3)
+    // tipY at 0.38 gives r ≈ 1.45 (middle state)
+    const lms = createSyntheticLandmarks({
+      thumbTip: { x: 0.45, y: 0.50 },
+      fingers: {
+        index: { ext: false, tipX: 0.45, tipY: 0.38 },
+        middle: { ext: false, tipX: 0.50, tipY: 0.38 },
+        ring: { ext: false, tipX: 0.55, tipY: 0.40 },
+        pinky: { ext: false, tipX: 0.60, tipY: 0.42 }
+      }
+    });
+
+    expect(classifyInstantPose(lms)).toBe('none');
   });
 });

@@ -140,4 +140,38 @@ describe('Trigger Detector', () => {
       expect(resBFresh.action.deckId).toBe('B');
     }
   });
+
+  it('never double-triggers the same sign even if held continuously or wavering, until rest zone visit', () => {
+    const detector = new TriggerDetector();
+    let t = 1000;
+    const playA = { type: 'play_pause' as const, deckId: 'A' as const };
+
+    // Frame 1: User shows open hand -> fires play!
+    const r1 = detector.update(true, playA, t, 0);
+    expect(r1.hasFired).toBe(true);
+    expect(r1.isLatched).toBe(true);
+
+    // Hand remains open for 2 full seconds (2000ms): must NEVER fire again!
+    for (let offset = 50; offset <= 2000; offset += 50) {
+      const resHeld = detector.update(true, playA, t + offset, 0);
+      expect(resHeld.hasFired).toBe(false);
+      expect(resHeld.isLatched).toBe(true);
+    }
+
+    // Hand wavers or twitches (briefly dips to false for 150ms):
+    detector.update(false, playA, t + 2100, 0);
+    detector.update(false, playA, t + 2200, 0);
+
+    // Returns to open hand at t+2250 (less than restResetMs in the air):
+    const resWaver = detector.update(true, playA, t + 2250, 0);
+    expect(resWaver.hasFired).toBe(false);
+    expect(resWaver.isLatched).toBe(true);
+
+    // Now hand enters the rest zone (user rests their hand down):
+    detector.update(false, playA, t + 2300, 0, true);
+
+    // Hand raises back up with open hand at t+2400: fires cleanly!
+    const resAfterRest = detector.update(true, playA, t + 2400, 0, false);
+    expect(resAfterRest.hasFired).toBe(true);
+  });
 });

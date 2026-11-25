@@ -15,6 +15,7 @@ export interface TriggerState {
   holdProgress: number; // 0 to 1
   action: TriggerAction | null;
   fired: boolean;
+  isLatched: boolean;
 }
 
 export class TriggerDetector {
@@ -24,32 +25,51 @@ export class TriggerDetector {
   private cooldownUntilTime = 0;
   private activeAction: TriggerAction | null = null;
   private absentStartTime = 0;
+  private latchedActionType: string | null = null;
+
+  // Minimum continuous rest period (ms) required to re-arm the exact same sign without visiting rest zone
+  private readonly restResetMs = 350;
 
   update(
     isPoseActive: boolean,
     action: TriggerAction,
     now: number,
-    requiredHoldTimeMs = CONTROL_CONFIG.DEFAULT_TRIGGER_HOLD_MS
-  ): { hasFired: boolean; action: TriggerAction | null; progress: number } {
+    requiredHoldTimeMs = CONTROL_CONFIG.DEFAULT_TRIGGER_HOLD_MS,
+    isInRestZone = false
+  ): { hasFired: boolean; action: TriggerAction | null; progress: number; isLatched: boolean } {
+    // If the hand is in the rest zone, immediately unlatch and reset trigger state
+    if (isInRestZone) {
+      this.notifyRest();
+      return { hasFired: false, action: null, progress: 0, isLatched: false };
+    }
+
     if (!isPoseActive) {
       if (this.isHolding) {
         this.isHolding = false;
         this.holdStartTime = 0;
       }
-      // Require the pose to be absent for at least 300 ms before resetting the fired latch
-      // This prevents single-frame tracking flutter from re-firing instant triggers
+
       if (this.absentStartTime === 0) {
         this.absentStartTime = now;
-      } else if (now - this.absentStartTime >= 300) {
+      } else if (now - this.absentStartTime >= this.restResetMs) {
+        // Hand has been in continuous rest/neutral for >= restResetMs
         this.fired = false;
+        this.latchedActionType = null;
         this.activeAction = null;
       }
-      return { hasFired: false, action: null, progress: 0 };
+      return {
+        hasFired: false,
+        action: null,
+        progress: 0,
+        isLatched: this.latchedActionType !== null
+      };
     }
 
-    // Pose is active
-    if (this.absentStartTime > 0 && now - this.absentStartTime >= 300) {
+    // Pose is active!
+    // Check if hand was in continuous rest long enough before resuming
+    if (this.absentStartTime > 0 && now - this.absentStartTime >= this.restResetMs) {
       this.fired = false;
+      this.latchedActionType = null;
       this.activeAction = null;
     }
     this.absentStartTime = 0;
@@ -59,14 +79,21 @@ export class TriggerDetector {
     if (isDifferentActionType) {
       // Switching to a distinct gesture resets the latch and cooldown immediately
       this.fired = false;
+      this.latchedActionType = null;
       this.isHolding = false;
       this.cooldownUntilTime = 0;
       this.activeAction = null;
     }
 
-    // Check cooldown: "require the pose to end and 800 ms to pass before the next trigger"
+    // If this specific action is already latched from a previous firing,
+    // prevent re-triggering the same action twice until natural rest or rest zone visit
+    if (this.latchedActionType === action.type) {
+      return { hasFired: false, action: null, progress: 1.0, isLatched: true };
+    }
+
+    // Check cooldown
     if (now < this.cooldownUntilTime) {
-      return { hasFired: false, action: null, progress: 0 };
+      return { hasFired: false, action: null, progress: 0, isLatched: false };
     }
 
     if (!this.isHolding) {
@@ -76,7 +103,7 @@ export class TriggerDetector {
     }
 
     if (this.fired) {
-      return { hasFired: false, action: null, progress: 1.0 };
+      return { hasFired: false, action: null, progress: 1.0, isLatched: true };
     }
 
     const elapsed = now - this.holdStartTime;
@@ -84,18 +111,33 @@ export class TriggerDetector {
 
     if (requiredHoldTimeMs === 0 || elapsed >= requiredHoldTimeMs) {
       this.fired = true;
+      this.latchedActionType = action.type;
       this.cooldownUntilTime = now + (requiredHoldTimeMs === 0 ? 350 : CONTROL_CONFIG.TRIGGER_COOLDOWN_MS);
-      return { hasFired: true, action: this.activeAction, progress: 1.0 };
+      return { hasFired: true, action: this.activeAction, progress: 1.0, isLatched: true };
     }
 
-    return { hasFired: false, action: this.activeAction, progress };
+    return { hasFired: false, action: this.activeAction, progress, isLatched: false };
   }
 
-  reset() {
+  /**
+   * Explicitly notifies that the hand has entered the rest zone or left the active space,
+   * unlatching any spent triggers so the user can naturally make the gesture again.
+   */
+  notifyRest() {
     this.isHolding = false;
     this.holdStartTime = 0;
     this.fired = false;
+    this.latchedActionType = null;
     this.activeAction = null;
     this.absentStartTime = 0;
+    this.cooldownUntilTime = 0;
+  }
+
+  isLatched(): boolean {
+    return this.latchedActionType !== null;
+  }
+
+  reset() {
+    this.notifyRest();
   }
 }

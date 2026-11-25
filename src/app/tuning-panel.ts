@@ -1,14 +1,22 @@
 import { appStore } from './store.ts';
 import { TrackedHand } from '../vision/tracker-client.ts';
+import { CalibrationModal } from '../ui/calibration-modal.ts';
+import { getActiveCalibrationProfile, resetCalibrationProfile } from '../vision/calibration.ts';
 
 export class TuningPanel {
   private element: HTMLElement | null = null;
   private unsubscribe: (() => void) | null = null;
   private animId: number | null = null;
+  private calibrationModal: CalibrationModal | null = null;
 
   mount(container: HTMLElement): void {
     this.element = document.createElement('div');
     this.element.className = 'tuning-panel-drawer';
+
+    this.calibrationModal = new CalibrationModal(() => {
+      this.render();
+      this.attachEvents();
+    });
 
     this.render();
     container.appendChild(this.element);
@@ -24,11 +32,29 @@ export class TuningPanel {
   private render() {
     if (!this.element) return;
     const { tuning, camera } = appStore.getState();
+    const profile = getActiveCalibrationProfile();
 
     this.element.innerHTML = `
       <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: var(--border-hairline); padding-bottom: var(--space-12);">
         <h3 style="font-size: 15px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em;">Tuning</h3>
         <button id="btn-tuning-close" style="padding: 4px 8px;">Close</button>
+      </div>
+
+      <!-- Hand Calibration Sweep Section -->
+      <div class="tuning-row" style="background: var(--color-surface-2); padding: var(--space-12); border-radius: var(--radius-control); display: flex; flex-direction: column; gap: var(--space-8);">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <span style="font-weight: 600; font-size: 13px;">Hand Calibration</span>
+          <span class="mono" style="font-size: 11px; padding: 2px 6px; border-radius: 4px; background: ${profile.isCalibrated ? 'rgba(79, 163, 209, 0.15)' : 'rgba(255, 255, 255, 0.05)'}; color: ${profile.isCalibrated ? '#4FA3D1' : 'var(--color-text-dim)'};">
+            ${profile.isCalibrated ? '✓ Calibrated' : 'Default ratios'}
+          </span>
+        </div>
+        <div style="font-size: 12px; color: var(--color-text-dim); line-height: 1.4;">
+          Calibrates finger ratios and the deadband between Spider-Man inward & outward so resting hands never false-trigger.
+        </div>
+        <div style="display: flex; gap: var(--space-8); margin-top: 4px;">
+          <button class="primary" id="btn-start-calibration" style="flex: 1; padding: 6px 12px; font-size: 13px;">Run Calibration Sweep</button>
+          ${profile.isCalibrated ? `<button id="btn-reset-calibration" style="padding: 6px 12px; font-size: 13px;">Reset</button>` : ''}
+        </div>
       </div>
 
       <!-- Sensitivity (0.5 to 2.0) -->
@@ -158,6 +184,16 @@ export class TuningPanel {
       return `${pct}%`;
     });
 
+    this.element.querySelector('#btn-start-calibration')?.addEventListener('click', () => {
+      this.calibrationModal?.show();
+    });
+
+    this.element.querySelector('#btn-reset-calibration')?.addEventListener('click', () => {
+      resetCalibrationProfile();
+      this.render();
+      this.attachEvents();
+    });
+
     this.element.querySelector('#btn-reset-tuning')?.addEventListener('click', () => {
       appStore.resetTuning();
       this.render();
@@ -197,9 +233,15 @@ export class TuningPanel {
     }
 
     let text = '';
+    const profile = getActiveCalibrationProfile();
+
     for (const hand of hands) {
       const lms = hand.rawLandmarks;
       if (lms.length < 21) continue;
+
+      if (this.calibrationModal?.getIsOpen()) {
+        this.calibrationModal.processFrame(lms, performance.now(), videoWidth, videoHeight);
+      }
 
       // Pixel coords
       const pts = lms.map((lm) => ({
@@ -219,15 +261,29 @@ export class TuningPanel {
       ];
 
       const thumbTip = pts[4];
+      const distThumbToMidBase = s > 0 ? Math.hypot(thumbTip.x - midBase.x, thumbTip.y - midBase.y) / s : 0;
+      const palmDx = midBase.x - wrist.x;
+      const palmDy = midBase.y - wrist.y;
+      const palmAngleDeg = Math.round(Math.atan2(palmDx, -palmDy) * (180 / Math.PI));
 
-      text += `Hand ${hand.deckId} (s=${Math.round(s)}px):\n`;
+      const kx = pts[5].x - pts[17].x;
+      const ky = pts[5].y - pts[17].y;
+      const kLen = Math.hypot(kx, ky);
+      const thumbLat =
+        s > 0 && kLen > 10
+          ? ((thumbTip.x - pts[5].x) * (kx / kLen) + (thumbTip.y - pts[5].y) * (ky / kLen)) / s
+          : 0;
+
+      text += `Hand ${hand.deckId} (s=${Math.round(s)}px, rot=${palmAngleDeg > 0 ? '+' : ''}${palmAngleDeg}°, lat=${thumbLat.toFixed(2)}s, d=${distThumbToMidBase.toFixed(2)}s):\n`;
+      text += `  Spider-Man: in≤${profile.spidermanInwardDist.toFixed(2)}, out≥${profile.spidermanOutwardDist.toFixed(2)}\n`;
+
       for (const f of fingers) {
         const distWristTip = Math.hypot(wrist.x - f.tip.x, wrist.y - f.tip.y);
         const distWristBase = Math.hypot(wrist.x - f.base.x, wrist.y - f.base.y);
         const r = distWristBase > 0 ? distWristTip / distWristBase : 0;
         const d = s > 0 ? Math.hypot(thumbTip.x - f.tip.x, thumbTip.y - f.tip.y) / s : 0;
 
-        const state = r > 1.6 ? 'EXT' : r < 1.3 ? 'CURL' : 'MID';
+        const state = r > profile.extendedRatio ? 'EXT' : r < profile.curledRatio ? 'CURL' : 'RELAX';
         text += `  ${f.name.padEnd(6)}: r=${r.toFixed(2)} (${state}), d=${d.toFixed(2)}\n`;
       }
       text += '\n';

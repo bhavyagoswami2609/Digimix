@@ -167,8 +167,22 @@ export class DeckAudioNode {
     this.isPlaying = true;
   }
 
-  setHotCue(): number {
-    const pos = this.getCurrentPosition();
+  setHotCue(latencyOffsetSec = 0, baseBpm: number | null = null, firstBeatOffsetSec = 0): number {
+    const rawPos = this.getCurrentPosition();
+    let pos = Math.max(0, rawPos - latencyOffsetSec);
+
+    // If beatgrid is present, snap to nearest beat if within 65ms snap window
+    if (baseBpm && baseBpm > 0) {
+      const beatLength = 60 / baseBpm;
+      if (beatLength > 0) {
+        const beatIndex = Math.round((pos - firstBeatOffsetSec) / beatLength);
+        const nearestBeatTime = firstBeatOffsetSec + beatIndex * beatLength;
+        if (Math.abs(pos - nearestBeatTime) <= 0.065 && nearestBeatTime >= 0) {
+          pos = nearestBeatTime;
+        }
+      }
+    }
+
     this.hotCuePoint = pos;
     return pos;
   }

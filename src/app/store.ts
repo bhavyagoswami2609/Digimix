@@ -15,6 +15,7 @@ export interface DeckState {
   isCueing: boolean;
   hotCueSec: number | null;
   hotCueAction: 'set' | 'jump' | null;
+  hotCueLatencySec?: number;
   isNudgingSlower: boolean;
   isNudgingFaster: boolean;
   file: {
@@ -318,7 +319,7 @@ class Store {
     }, 100);
   }
 
-  setHotCue(deckId: DeckId) {
+  setHotCue(deckId: DeckId, latencyOffsetSec = 0) {
     const deck = this.state.decks[deckId];
     this.state = {
       ...this.state,
@@ -326,7 +327,8 @@ class Store {
         ...this.state.decks,
         [deckId]: {
           ...deck,
-          hotCueAction: 'set'
+          hotCueAction: 'set',
+          hotCueLatencySec: latencyOffsetSec
         }
       }
     };
@@ -338,7 +340,8 @@ class Store {
           ...this.state.decks,
           [deckId]: {
             ...this.state.decks[deckId],
-            hotCueAction: null
+            hotCueAction: null,
+            hotCueLatencySec: undefined
           }
         }
       };

@@ -1,5 +1,6 @@
 import { POSE_CONFIG } from '../config.ts';
 import { NormalizedLandmark } from './landmarks.ts';
+import { getActiveCalibrationProfile } from './calibration.ts';
 
 export type DetectedPoseName =
   | 'thumbs_up'
@@ -22,10 +23,12 @@ export interface FingerMetrics {
   d: { index: number; middle: number; ring: number; pinky: number };
   extended: { index: boolean; middle: boolean; ring: boolean; pinky: boolean };
   curled: { index: boolean; middle: boolean; ring: boolean; pinky: boolean };
+  relaxed: { index: boolean; middle: boolean; ring: boolean; pinky: boolean };
 }
 
 /**
- * Computes r and d metrics for hand landmarks in pixel units according to Section 6.
+ * Computes r and d metrics for hand landmarks in pixel units according to Section 6,
+ * taking into account user calibration profile when available.
  */
 export function computeFingerMetrics(
   landmarks: NormalizedLandmark[],
@@ -46,6 +49,9 @@ export function computeFingerMetrics(
   if (s <= 0) return null;
 
   const thumbTip = pts[4];
+  const profile = getActiveCalibrationProfile();
+  const extThreshold = profile.extendedRatio;
+  const curlThreshold = profile.curledRatio;
 
   const fingers = [
     { key: 'index', base: pts[5], tip: pts[8] },
@@ -58,6 +64,7 @@ export function computeFingerMetrics(
   const dObj: Record<string, number> = {};
   const extObj: Record<string, boolean> = {};
   const curlObj: Record<string, boolean> = {};
+  const relObj: Record<string, boolean> = {};
 
   for (const f of fingers) {
     const distTip = Math.hypot(wrist.x - f.tip.x, wrist.y - f.tip.y);
@@ -67,20 +74,26 @@ export function computeFingerMetrics(
 
     rObj[f.key] = r;
     dObj[f.key] = d;
-    extObj[f.key] = r > POSE_CONFIG.FINGER_EXTENDED_RATIO;
-    curlObj[f.key] = r < POSE_CONFIG.FINGER_CURLED_RATIO;
+    const isExt = r > extThreshold;
+    const isCurl = r < curlThreshold;
+    extObj[f.key] = isExt;
+    curlObj[f.key] = isCurl;
+    relObj[f.key] = !isExt && !isCurl;
   }
 
   return {
     r: rObj as FingerMetrics['r'],
     d: dObj as FingerMetrics['d'],
     extended: extObj as FingerMetrics['extended'],
-    curled: curlObj as FingerMetrics['curled']
+    curled: curlObj as FingerMetrics['curled'],
+    relaxed: relObj as FingerMetrics['relaxed']
   };
 }
 
 /**
- * Classifies a single frame pose according to Section 6 rules.
+ * Classifies a single frame pose with strict holistic hand shape validation,
+ * preventing false positives on closed/clumped hands, resting/relaxed fingers,
+ * and cleanly separating Spider-Man Inward vs Outward with a deadband.
  */
 export function classifyInstantPose(
   landmarks: NormalizedLandmark[],
@@ -92,8 +105,9 @@ export function classifyInstantPose(
   if (!metrics) return 'none';
 
   const { extended, curled, d } = metrics;
+  const profile = getActiveCalibrationProfile();
 
-  // Convert landmarks to pixel coords for thumb position
+  // Convert landmarks to pixel coords for geometric calculations
   const pts = landmarks.map((lm) => ({
     x: (1 - lm.x) * videoWidth,
     y: lm.y * videoHeight
@@ -106,8 +120,7 @@ export function classifyInstantPose(
   const allFourExtended = extended.index && extended.middle && extended.ring && extended.pinky;
 
   // 1. Thumbs up:
-  // "All four fingers curled, and the thumb tip is above landmark 2 on screen by more than 0.3 times s"
-  // On screen / in image space: lower y means higher on screen. So (pts[2].y - pts[4].y) > 0.3 * s
+  // All four fingers strictly curled, and thumb tip is elevated above landmark 2 by > 0.3 * s
   const thumbTip = pts[4];
   const thumbJoint2 = pts[2];
   const thumbIsAbove = thumbJoint2.y - thumbTip.y > 0.3 * s;
@@ -117,26 +130,63 @@ export function classifyInstantPose(
   }
 
   // 2. Fist:
-  // "All four fingers curled and not thumbs up"
+  // All four fingers strictly curled and not thumbs up
   if (allFourCurled) {
     return 'fist';
   }
 
   // 3. Spider-Man signs (Hot Cue):
-  // Index and pinky extended, middle and ring curled
+  // Index and pinky strictly extended, middle and ring strictly curled.
+  // Neither middle nor ring may be in a relaxed/half-bent state!
   if (extended.index && extended.pinky && curled.middle && curled.ring) {
-    // Inward: thumb is folded in across the curled middle/ring fingers (close to middle base landmark 9)
-    // Outward: thumb is extended outward to the side (web shooter / ILY sign)
+    // Distance from thumb tip to middle MCP (9) in hand scale units
     const distThumbToMidBase = Math.hypot(thumbTip.x - midBase.x, thumbTip.y - midBase.y) / s;
-    if (distThumbToMidBase < 0.65) {
+
+    // Vector along knuckle line from pinky knuckle (17) to index knuckle (5).
+    // Points toward thumb-side of hand regardless of left/right hand or 2D tilt.
+    const indexKnuckle = pts[5];
+    const pinkyKnuckle = pts[17];
+    const kx = indexKnuckle.x - pinkyKnuckle.x;
+    const ky = indexKnuckle.y - pinkyKnuckle.y;
+    const kLen = Math.hypot(kx, ky);
+
+    let hasKnuckleAxis = false;
+    let thumbLateral = 0;
+    if (kLen > 10) {
+      const uKx = kx / kLen;
+      const uKy = ky / kLen;
+      const thumbDx = thumbTip.x - indexKnuckle.x;
+      const thumbDy = thumbTip.y - indexKnuckle.y;
+      thumbLateral = (thumbDx * uKx + thumbDy * uKy) / s;
+      hasKnuckleAxis = true;
+    }
+
+    // Strict threshold checks using lateral thumb extension + calibrated distance
+    // Inward: thumb folded across curled fingers (Rock On sign 🤘 -> Set Hot Cue)
+    const thumbIsFoldedAcross = hasKnuckleAxis
+      ? (thumbLateral <= 0.08 && distThumbToMidBase <= profile.spidermanInwardDist)
+      : (distThumbToMidBase <= profile.spidermanInwardDist);
+
+    // Outward: thumb extended outward to the side (Spider-Man web shooter / ILY sign 🤟 -> Jump Hot Cue)
+    const thumbIsSpreadOut = hasKnuckleAxis
+      ? (thumbLateral >= 0.18 && distThumbToMidBase >= profile.spidermanOutwardDist)
+      : (distThumbToMidBase >= profile.spidermanOutwardDist);
+
+    if (thumbIsFoldedAcross && !thumbIsSpreadOut) {
       return 'spiderman_inward';
-    } else {
+    }
+
+    if (thumbIsSpreadOut && !thumbIsFoldedAcross) {
       return 'spiderman_outward';
     }
+
+    // If thumb is in the ambiguous transition zone between inward and outward (deadband),
+    // do NOT guess! Return 'none' to avoid misfiring.
+    return 'none';
   }
 
   // 4. Point:
-  // "Index extended, middle, ring and pinky curled, and d(index) above the pinch release value. The thumb may rest against the curled fingers"
+  // Index extended, middle, ring and pinky strictly curled, and d(index) above pinch release.
   if (
     extended.index &&
     curled.middle &&
@@ -147,19 +197,17 @@ export function classifyInstantPose(
     return 'point';
   }
 
-  // 4. Peace:
-  // "Index and middle extended, ring and pinky curled. The thumb may rest on the ring and pinky"
+  // 5. Peace:
+  // Index and middle strictly extended, ring and pinky strictly curled.
   if (extended.index && extended.middle && curled.ring && curled.pinky) {
     return 'peace';
   }
 
-  // 5. Pinch (index, middle, ring or pinky):
-  // "The nearest fingertip to the thumb tip has d below 0.28 to engage and stays engaged until d rises above 0.45.
-  // The second nearest fingertip must be at least 0.15 farther away. At least two of the other three fingers must not be curled"
-  const engageThreshold = POSE_CONFIG.PINCH_ENGAGE_DISTANCE; // 0.28
-  const releaseThreshold = POSE_CONFIG.PINCH_RELEASE_DISTANCE; // 0.45
+  // 6. Pinch (index, middle, ring, or pinky):
+  // Check active pinch retention first
+  const engageThreshold = profile.pinchEngageDist || POSE_CONFIG.PINCH_ENGAGE_DISTANCE;
+  const releaseThreshold = profile.pinchReleaseDist || POSE_CONFIG.PINCH_RELEASE_DISTANCE;
 
-  // If already engaged in a pinch, it stays engaged until distance rises above release threshold (Section 6)
   if (currentEngagedPinch) {
     const engagedKey = currentEngagedPinch.replace('pinch_', '') as 'index' | 'middle' | 'ring' | 'pinky';
     if (d[engagedKey] <= releaseThreshold) {
@@ -167,6 +215,9 @@ export function classifyInstantPose(
     }
   }
 
+  // Holistic pinch validation:
+  // A pinch is formed when the thumb meets ONE fingertip while the hand is OPEN / EXTENDED.
+  // If the hand is closed into a fist or semi-closed clump, it must NEVER be classified as a pinch.
   const pinchCandidates = [
     { name: 'pinch_index' as const, key: 'index' as const, d: d.index },
     { name: 'pinch_middle' as const, key: 'middle' as const, d: d.middle },
@@ -179,50 +230,80 @@ export function classifyInstantPose(
   const secondNearest = pinchCandidates[1];
 
   const satisfiesDistance = nearest.d <= engageThreshold;
-  const satisfiesMargin = secondNearest.d - nearest.d >= POSE_CONFIG.PINCH_MARGIN; // 0.15
+  const satisfiesMargin = secondNearest.d - nearest.d >= POSE_CONFIG.PINCH_MARGIN;
 
-  // "At least two of the other three fingers must not be curled"
-  let otherNotCurledCount = 0;
-  for (const c of pinchCandidates) {
-    if (c.key !== nearest.key) {
-      if (!curled[c.key]) otherNotCurledCount++;
-    }
-  }
+  // Holistic hand check for pinch:
+  // 1. Hand cannot be a fist or clumped hand (at least 2 fingers must have r > 1.35)
+  const nonCurledFingers = pinchCandidates.filter((c) => c.key !== nearest.key && !curled[c.key]);
+  const strictlyExtendedOtherFingers = pinchCandidates.filter(
+    (c) => c.key !== nearest.key && extended[c.key]
+  );
 
-  if (satisfiesDistance && satisfiesMargin && otherNotCurledCount >= 2) {
+  // In a true pinch, the non-pinched fingers are open/extended (at least 2 not curled, and at least 1 or 2 extended)
+  // and the other fingertips must NOT be clustered close to the thumb.
+  const otherTipsFarEnough = pinchCandidates
+    .filter((c) => c.key !== nearest.key)
+    .every((c) => c.d > 0.25);
+
+  const isValidPinch =
+    satisfiesDistance &&
+    satisfiesMargin &&
+    nonCurledFingers.length >= 2 &&
+    (strictlyExtendedOtherFingers.length >= 1 || nonCurledFingers.length === 3) &&
+    otherTipsFarEnough;
+
+  if (isValidPinch) {
     return nearest.name;
   }
 
-  // 6. Rotate left (wrist rotated towards the left, pointing left):
-  // Knuckles and fingertips point significantly to the left of the wrist in mirrored screen space
+  // 7. Rotate left & Rotate right (only active while paused, transport control)
+  // Requires hand to be rotated by at least POSE_CONFIG.ROTATE_THRESHOLD_DEG (e.g. >= 50 deg from vertical)
+  // so that an upright or slightly angled palm (0 deg to 45 deg) NEVER triggers track restart or cue jump.
+  const palmDx = midBase.x - wrist.x;
+  const palmDy = midBase.y - wrist.y;
+  // In video coordinate space (-y is upward):
+  const palmAngleDeg = Math.atan2(palmDx, -palmDy) * (180 / Math.PI);
+
   const isRotatedLeft =
-    (wrist.x - midBase.x > 0.35 * s) &&
-    (wrist.x - pts[12].x > 0.35 * s || wrist.x - pts[8].x > 0.35 * s || wrist.x - midBase.x > 0.45 * s);
-  if (isRotatedLeft && !currentEngagedPinch) {
+    palmAngleDeg <= -POSE_CONFIG.ROTATE_THRESHOLD_DEG &&
+    palmAngleDeg >= -135 &&
+    (wrist.x - pts[12].x > 0.25 * s || wrist.x - pts[8].x > 0.25 * s || wrist.x - midBase.x > 0.35 * s);
+
+  if (
+    isRotatedLeft &&
+    !currentEngagedPinch &&
+    (!curled.middle || !curled.index || allFourExtended || extended.index)
+  ) {
     return 'rotate_left';
   }
 
-  // 6b. Rotate right (wrist rotated towards the right, pointing right):
-  // Knuckles and fingertips point significantly to the right of the wrist in mirrored screen space
   const isRotatedRight =
-    (midBase.x - wrist.x > 0.35 * s) &&
-    (pts[12].x - wrist.x > 0.35 * s || pts[8].x - wrist.x > 0.35 * s || midBase.x - wrist.x > 0.45 * s);
-  if (isRotatedRight && !currentEngagedPinch) {
+    palmAngleDeg >= POSE_CONFIG.ROTATE_THRESHOLD_DEG &&
+    palmAngleDeg <= 135 &&
+    (pts[12].x - wrist.x > 0.25 * s || pts[8].x - wrist.x > 0.25 * s || midBase.x - wrist.x > 0.35 * s);
+
+  if (
+    isRotatedRight &&
+    !currentEngagedPinch &&
+    (!curled.middle || !curled.index || allFourExtended || extended.index)
+  ) {
     return 'rotate_right';
   }
 
-  // 7. Open:
-  // "All four fingers extended"
+  // 8. Open hand:
+  // All four fingers strictly extended (no relaxed half-bent fingers)
   if (allFourExtended) {
     return 'open';
   }
 
+  // 9. Relaxed / Neutral hand taking a break:
+  // If fingers are bent or in an uncommitted / resting state, return 'none'
   return 'none';
 }
 
 /**
  * Debounces pose detection over consecutive frames:
- * Instant triggers confirm in 1 frame (0 ms latency).
+ * Instant triggers confirm cleanly without single-frame glitches.
  */
 export class DebouncedPoseDetector {
   private activePose: DetectedPoseName = 'none';

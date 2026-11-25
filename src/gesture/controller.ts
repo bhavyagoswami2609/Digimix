@@ -279,7 +279,7 @@ export class GestureController {
     if (!isPlaying && pose === 'rotate_left') {
       // While paused, rotating hand to the left restarts track from 0:00 and plays
       poseNameLabel = 'Restart';
-      const trRes = trigger.update(true, { type: 'restart', deckId }, now, 0);
+      const trRes = trigger.update(true, { type: 'restart', deckId }, now, 0, hand.isInRestZone);
       triggerProgress = trRes.progress;
       if (trRes.hasFired) {
         audioEngine.restartTrack(deckId);
@@ -288,7 +288,7 @@ export class GestureController {
     } else if (!isPlaying && pose === 'rotate_right') {
       // While paused, rotating hand to the right jumps track to hot cue point while remaining paused
       poseNameLabel = 'Cue';
-      const trRes = trigger.update(true, { type: 'cue_paused', deckId }, now, 0);
+      const trRes = trigger.update(true, { type: 'cue_paused', deckId }, now, 0, hand.isInRestZone);
       triggerProgress = trRes.progress;
       if (trRes.hasFired) {
         audioEngine.jumpHotCuePaused(deckId);
@@ -296,29 +296,34 @@ export class GestureController {
       }
     } else if (pose === 'open' || pose === 'thumbs_up') {
       // Open hand toggles play/pause: pauses when playing, resumes playback when paused
-      poseNameLabel = isPlaying ? 'Pause' : 'Play';
-      const trRes = trigger.update(true, { type: 'play_pause', deckId }, now, 0);
+      const trRes = trigger.update(true, { type: 'play_pause', deckId }, now, 0, hand.isInRestZone);
+      poseNameLabel = trRes.isLatched && !trRes.hasFired
+        ? (isPlaying ? 'Playing' : 'Paused')
+        : (isPlaying ? 'Pause' : 'Play');
       triggerProgress = trRes.progress;
       if (trRes.hasFired) {
         appStore.setTransportPlaying(deckId, !isPlaying);
       }
     } else if (pose === 'spiderman_inward') {
-      poseNameLabel = 'Set Cue';
-      const trRes = trigger.update(true, { type: 'set_hotcue', deckId }, now, 0);
+      const lagSec = audioEngine.getSystemLagSec();
+      const lagMs = Math.round(lagSec * 1000);
+      const trRes = trigger.update(true, { type: 'set_hotcue', deckId }, now, 0, hand.isInRestZone);
+      poseNameLabel = trRes.isLatched && !trRes.hasFired ? 'Cue Set' : `Set Cue (-${lagMs}ms)`;
       triggerProgress = trRes.progress;
       if (trRes.hasFired) {
-        appStore.setHotCue(deckId);
+        audioEngine.setHotCue(deckId, lagSec);
+        appStore.setHotCue(deckId, lagSec);
       }
     } else if (pose === 'spiderman_outward') {
-      poseNameLabel = 'Hot Cue';
-      const trRes = trigger.update(true, { type: 'jump_hotcue', deckId }, now, 0);
+      const trRes = trigger.update(true, { type: 'jump_hotcue', deckId }, now, 0, hand.isInRestZone);
+      poseNameLabel = trRes.isLatched && !trRes.hasFired ? 'Cue Jumped' : 'Hot Cue';
       triggerProgress = trRes.progress;
       if (trRes.hasFired) {
         appStore.jumpHotCue(deckId);
       }
     } else {
       // No trigger pose active
-      trigger.update(false, { type: 'play_pause', deckId }, now, 0);
+      trigger.update(false, { type: 'play_pause', deckId }, now, 0, hand.isInRestZone);
     }
 
     if (!poseNameLabel && !valueChipText) {

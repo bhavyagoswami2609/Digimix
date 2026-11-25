@@ -6,12 +6,14 @@ import { OneEuroPoint2D } from './one-euro.ts';
 export interface TrackedHand {
   id: number;
   rawLandmarks: NormalizedLandmark[];
+  smoothedLandmarks?: NormalizedLandmark[];
   rawPalmCenter: { x: number; y: number }; // mirrored frame coords [0, 1]
   smoothedPalmCenter: { x: number; y: number }; // mirrored frame coords [0, 1]
   lastSeenTime: number;
   deckId: DeckId;
   isInRestZone: boolean;
   filter: OneEuroPoint2D;
+  landmarkFilters?: OneEuroPoint2D[];
 }
 
 type TrackingCallback = (hands: TrackedHand[], videoWidth: number, videoHeight: number) => void;
@@ -277,15 +279,29 @@ export class TrackerClient {
       const existing = pair.existing;
 
       if (existing) {
-        existing.rawLandmarks = newHand.landmarks;
         existing.rawPalmCenter = newHand.palmCenter;
         existing.lastSeenTime = now;
 
-        // Apply One Euro filter
+        // Apply One Euro filter to palm center
         existing.filter.setParams(tuning.smoothing, tuning.responsiveness);
         const smoothed = existing.filter.filter(newHand.palmCenter.x, newHand.palmCenter.y, now / 1000);
         existing.smoothedPalmCenter = smoothed;
         existing.isInRestZone = smoothed.y >= restZoneThresholdY;
+
+        // Apply One Euro filter across all 21 landmarks for silky smooth pose detection & visual skeleton
+        if (!existing.landmarkFilters || existing.landmarkFilters.length !== newHand.landmarks.length) {
+          existing.landmarkFilters = newHand.landmarks.map(
+            () => new OneEuroPoint2D(tuning.smoothing, tuning.responsiveness)
+          );
+        }
+        const smoothedLms = newHand.landmarks.map((lm, idx) => {
+          const lf = existing.landmarkFilters![idx];
+          lf.setParams(tuning.smoothing, tuning.responsiveness);
+          const sm = lf.filter(lm.x, lm.y, now / 1000);
+          return { x: sm.x, y: sm.y, z: lm.z };
+        });
+        existing.rawLandmarks = smoothedLms;
+        existing.smoothedLandmarks = smoothedLms;
 
         this.persistentHands.set(existing.id, existing);
         matchedThisFrame.push(existing);
@@ -295,15 +311,25 @@ export class TrackerClient {
         const smoothed = filter.filter(newHand.palmCenter.x, newHand.palmCenter.y, now / 1000);
         const isInRestZone = smoothed.y >= restZoneThresholdY;
 
+        const landmarkFilters = newHand.landmarks.map(
+          () => new OneEuroPoint2D(tuning.smoothing, tuning.responsiveness)
+        );
+        const smoothedLms = newHand.landmarks.map((lm, idx) => {
+          const sm = landmarkFilters[idx].filter(lm.x, lm.y, now / 1000);
+          return { x: sm.x, y: sm.y, z: lm.z };
+        });
+
         const newTrackedHand: TrackedHand = {
           id: this.nextHandId++,
-          rawLandmarks: newHand.landmarks,
+          rawLandmarks: smoothedLms,
+          smoothedLandmarks: smoothedLms,
           rawPalmCenter: newHand.palmCenter,
           smoothedPalmCenter: smoothed,
           lastSeenTime: now,
           deckId: smoothed.x < 0.5 ? 'A' : 'B',
           isInRestZone,
-          filter
+          filter,
+          landmarkFilters
         };
 
         this.persistentHands.set(newTrackedHand.id, newTrackedHand);

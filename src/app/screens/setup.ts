@@ -2,11 +2,16 @@ import { appStore, DeckId } from '../store.ts';
 import { ScreenComponent } from '../router.ts';
 import { AUDIO_CONFIG } from '../../config.ts';
 import { audioEngine } from '../../audio/engine.ts';
+import { CalibrationModal } from '../../ui/calibration-modal.ts';
+import { getActiveCalibrationProfile } from '../../vision/calibration.ts';
+import { trackerClient } from '../../vision/tracker-client.ts';
 
 export class SetupScreen implements ScreenComponent {
   private element: HTMLElement | null = null;
   private unsubscribe: (() => void) | null = null;
   private cameraStream: MediaStream | null = null;
+  private calibrationModal: CalibrationModal | null = null;
+  private isTrackingInSetup = false;
 
   mount(container: HTMLElement): void {
     this.element = document.createElement('div');
@@ -101,7 +106,7 @@ export class SetupScreen implements ScreenComponent {
     const btnOpenMixer = this.element.querySelector('#btn-open-mixer') as HTMLButtonElement;
     btnOpenMixer.addEventListener('click', () => {
       if (!btnOpenMixer.disabled) {
-        appStore.setScreen('stage');
+        this.handleStartMixer();
       }
     });
 
@@ -218,7 +223,19 @@ export class SetupScreen implements ScreenComponent {
 
     if (state.camera.permission === 'granted') {
       camStatusMsg.style.display = 'none';
-      camActions.innerHTML = `<span class="mono" style="font-size: 13px; color: var(--color-text-dim);">Camera on.</span>`;
+      const profile = getActiveCalibrationProfile();
+      camActions.innerHTML = `
+        <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
+          <span class="mono" style="font-size: 13px; color: var(--color-text-dim);">Camera on.</span>
+          <button id="btn-setup-calibrate" style="padding: 4px 10px; font-size: 12px;">
+            ${profile.isCalibrated ? '✓ Calibrated' : 'Calibrate Hand Ratios'}
+          </button>
+        </div>
+      `;
+
+      this.element.querySelector('#btn-setup-calibrate')?.addEventListener('click', () => {
+        this.startCalibrationFlow(false);
+      });
     } else if (state.camera.permission === 'denied') {
       camVideo.style.display = 'none';
       camStatusMsg.style.display = 'block';
@@ -275,11 +292,66 @@ export class SetupScreen implements ScreenComponent {
 
     if (missing.length === 0) {
       btnOpenMixer.disabled = false;
-      missingLines.textContent = '';
+      const profile = getActiveCalibrationProfile();
+
+      if (state.camera.permission === 'granted') {
+        if (!profile.isCalibrated) {
+          btnOpenMixer.textContent = 'Calibrate & Open Mixer';
+          btnOpenMixer.style.minWidth = '240px';
+          missingLines.innerHTML = '<span style="color: var(--color-deck-b); font-size: 13px;">Next: 30-sec hand sweep to lock in your ratios before mixing</span>';
+        } else {
+          btnOpenMixer.textContent = 'Open the mixer';
+          missingLines.innerHTML = '<span style="color: var(--color-text-dim); font-size: 12px;">Hand ratios calibrated ✓</span>';
+        }
+      } else {
+        btnOpenMixer.textContent = 'Open the mixer';
+        missingLines.textContent = '';
+      }
     } else {
       btnOpenMixer.disabled = true;
+      btnOpenMixer.textContent = 'Open the mixer';
       missingLines.innerHTML = missing.map(m => `<div>${m}</div>`).join('');
     }
+  }
+
+  private handleStartMixer() {
+    const state = appStore.getState();
+    const profile = getActiveCalibrationProfile();
+
+    // If using camera and not yet calibrated, make calibration the required next step!
+    if (state.camera.permission === 'granted' && !profile.isCalibrated) {
+      this.startCalibrationFlow(true); // leads directly to stage upon finish
+      return;
+    }
+
+    // Otherwise (mouse-only or already calibrated), proceed directly to stage
+    appStore.setScreen('stage');
+  }
+
+  private startCalibrationFlow(leadsToStage = false) {
+    const camVideo = this.element?.querySelector('#camera-video') as HTMLVideoElement | null;
+    if (!this.calibrationModal) {
+      this.calibrationModal = new CalibrationModal(() => {
+        this.updateView();
+        if (leadsToStage) {
+          appStore.setScreen('stage');
+        }
+      });
+    }
+
+    this.calibrationModal.setFinishButtonText(leadsToStage ? 'Open Mixer' : 'Done');
+
+    // Start tracker on setup camera video if not already tracking
+    if (!this.isTrackingInSetup && camVideo) {
+      this.isTrackingInSetup = true;
+      trackerClient.start(camVideo, (hands, vw, vh) => {
+        if (this.calibrationModal?.getIsOpen() && hands[0]) {
+          this.calibrationModal.processFrame(hands[0].rawLandmarks, performance.now(), vw, vh);
+        }
+      });
+    }
+
+    this.calibrationModal.show();
   }
 
   private updateTrackBox(deckId: DeckId) {
@@ -319,6 +391,17 @@ export class SetupScreen implements ScreenComponent {
     if (this.unsubscribe) {
       this.unsubscribe();
       this.unsubscribe = null;
+    }
+    if (this.calibrationModal) {
+      this.calibrationModal.hide();
+      this.calibrationModal = null;
+    }
+    if (this.isTrackingInSetup) {
+      this.isTrackingInSetup = false;
+      const nextScreen = appStore.getState().currentScreen;
+      if (nextScreen !== 'stage') {
+        trackerClient.stop();
+      }
     }
     if (this.cameraStream) {
       // Keep camera stream active if moving to Stage, or stop if unmounting completely

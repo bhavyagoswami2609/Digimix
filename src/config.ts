@@ -55,6 +55,7 @@ export const POSE_CONFIG = {
   PINCH_ENGAGE_DISTANCE: 0.28,
   PINCH_RELEASE_DISTANCE: 0.45,
   PINCH_MARGIN: 0.15,
+  ROTATE_THRESHOLD_DEG: 50, // Minimum rotation angle in degrees from vertical (palm pointing clearly left/right)
   POSE_CONFIRM_FRAMES: 3,
   POSE_END_FRAMES: 3
 };

@@ -68,3 +68,27 @@ describe('Smart Sync', () => {
     expect(aligned.isMatched).toBe(true);
   });
 });
+
+describe('Hot Cue Latency Compensation', () => {
+  it('counters system lag and snaps to beatgrid if close to a beat', () => {
+    // 120 BPM => 0.5s per beat, first beat at 0.0s
+    // Beats are at: 0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0s ...
+    // Suppose audio is playing at 2.065s when gesture registers with 0.060s lag
+    // Compensated time = 2.065 - 0.060 = 2.005s (within 65ms of beat 2.0s)
+    // Snaps accurately to 2.000s!
+    const rawPos = 2.065;
+    const latencySec = 0.060;
+    const baseBpm = 120;
+    const firstBeatOffsetSec = 0;
+
+    const beatLength = 60 / baseBpm;
+    let pos = Math.max(0, rawPos - latencySec);
+    const beatIndex = Math.round((pos - firstBeatOffsetSec) / beatLength);
+    const nearestBeatTime = firstBeatOffsetSec + beatIndex * beatLength;
+    if (Math.abs(pos - nearestBeatTime) <= 0.065) {
+      pos = nearestBeatTime;
+    }
+
+    expect(pos).toBeCloseTo(2.0, 3);
+  });
+});

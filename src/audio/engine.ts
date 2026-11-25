@@ -85,9 +85,22 @@ export class AudioEngine {
     return id === 'A' ? this.deckA : this.deckB;
   }
 
-  setHotCue(id: 'A' | 'B'): number | null {
+  getOutputLatency(): number {
+    if (!this.ctx) return 0.015;
+    const base = this.ctx.baseLatency || 0;
+    const output = (this.ctx as unknown as { outputLatency?: number }).outputLatency || 0;
+    return (base + output) || 0.015;
+  }
+
+  getSystemLagSec(): number {
+    const cameraLatencyMs = appStore.getState().camera.latencyMs || 50;
+    return (cameraLatencyMs / 1000) + this.getOutputLatency();
+  }
+
+  setHotCue(id: 'A' | 'B', latencyOffsetSec = 0): number | null {
     const deck = id === 'A' ? this.deckA : this.deckB;
-    return deck ? deck.setHotCue() : null;
+    const deckState = appStore.getState().decks[id];
+    return deck ? deck.setHotCue(latencyOffsetSec, deckState?.baseBpm, deckState?.firstBeatOffsetSec) : null;
   }
 
   jumpHotCue(id: 'A' | 'B') {
@@ -304,7 +317,7 @@ export class AudioEngine {
     }
 
     if (deck.hotCueAction === 'set' && prevDeck.hotCueAction !== 'set') {
-      const pos = node.setHotCue();
+      const pos = node.setHotCue(deck.hotCueLatencySec || 0, deck.baseBpm, deck.firstBeatOffsetSec);
       appStore.setHotCuePosition(id, pos);
     } else if (deck.hotCueAction === 'jump' && prevDeck.hotCueAction !== 'jump') {
       this.ensureStartupRamp();
