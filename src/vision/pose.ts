@@ -18,6 +18,8 @@ export type DetectedPoseName =
   | 'open'
   | 'none';
 
+export type PinchPoseName = 'pinch_index' | 'pinch_middle' | 'pinch_ring' | 'pinch_pinky';
+
 export interface FingerMetrics {
   r: { index: number; middle: number; ring: number; pinky: number };
   d: { index: number; middle: number; ring: number; pinky: number };
@@ -26,8 +28,49 @@ export interface FingerMetrics {
   relaxed: { index: boolean; middle: boolean; ring: boolean; pinky: boolean };
 }
 
+// Reusable scratch coordinate buffers to avoid per-frame array/object allocations in hot paths.
+// Safe because computeFingerMetrics and classifyInstantPose are synchronous and non-reentrant.
+const ptX = new Float64Array(21);
+const ptY = new Float64Array(21);
+
+function fillPixelCoords(
+  landmarks: NormalizedLandmark[],
+  videoWidth: number,
+  videoHeight: number
+): number {
+  if (
+    !landmarks ||
+    landmarks.length < 21 ||
+    !Number.isFinite(videoWidth) ||
+    !Number.isFinite(videoHeight) ||
+    videoWidth <= 0 ||
+    videoHeight <= 0
+  ) {
+    return 0;
+  }
+  for (let i = 0; i < 21; i++) {
+    const lm = landmarks[i];
+    if (!lm || !Number.isFinite(lm.x) || !Number.isFinite(lm.y)) {
+      return 0;
+    }
+    ptX[i] = (1 - lm.x) * videoWidth;
+    ptY[i] = lm.y * videoHeight;
+  }
+  const s = Math.hypot(ptX[0] - ptX[9], ptY[0] - ptY[9]);
+  return Number.isFinite(s) && s > 0 ? s : 0;
+}
+
+function fingerRatioAt(baseIdx: number, tipIdx: number): number {
+  const wx = ptX[0];
+  const wy = ptY[0];
+  const distBase = Math.hypot(wx - ptX[baseIdx], wy - ptY[baseIdx]);
+  if (distBase <= 0) return 0;
+  const distTip = Math.hypot(wx - ptX[tipIdx], wy - ptY[tipIdx]);
+  return distTip / distBase;
+}
+
 /**
- * Computes r and d metrics for hand landmarks in pixel units according to Section 6,
+ * Computes r and d metrics for hand landmarks in pixel units,
  * taking into account user calibration profile when available.
  */
 export function computeFingerMetrics(
@@ -35,58 +78,46 @@ export function computeFingerMetrics(
   videoWidth = 640,
   videoHeight = 360
 ): FingerMetrics | null {
-  if (!landmarks || landmarks.length < 21) return null;
-
-  // Convert to pixel units (mirrored X)
-  const pts = landmarks.map((lm) => ({
-    x: (1 - lm.x) * videoWidth,
-    y: lm.y * videoHeight
-  }));
-
-  const wrist = pts[0];
-  const midBase = pts[9];
-  const s = Math.hypot(wrist.x - midBase.x, wrist.y - midBase.y);
+  const s = fillPixelCoords(landmarks, videoWidth, videoHeight);
   if (s <= 0) return null;
 
-  const thumbTip = pts[4];
+  const thumbX = ptX[4];
+  const thumbY = ptY[4];
   const profile = getActiveCalibrationProfile();
   const extThreshold = profile.extendedRatio;
   const curlThreshold = profile.curledRatio;
 
-  const fingers = [
-    { key: 'index', base: pts[5], tip: pts[8] },
-    { key: 'middle', base: pts[9], tip: pts[12] },
-    { key: 'ring', base: pts[13], tip: pts[16] },
-    { key: 'pinky', base: pts[17], tip: pts[20] }
-  ] as const;
+  const rIndex = fingerRatioAt(5, 8);
+  const rMiddle = fingerRatioAt(9, 12);
+  const rRing = fingerRatioAt(13, 16);
+  const rPinky = fingerRatioAt(17, 20);
 
-  const rObj: Record<string, number> = {};
-  const dObj: Record<string, number> = {};
-  const extObj: Record<string, boolean> = {};
-  const curlObj: Record<string, boolean> = {};
-  const relObj: Record<string, boolean> = {};
+  const dIndex = Math.hypot(thumbX - ptX[8], thumbY - ptY[8]) / s;
+  const dMiddle = Math.hypot(thumbX - ptX[12], thumbY - ptY[12]) / s;
+  const dRing = Math.hypot(thumbX - ptX[16], thumbY - ptY[16]) / s;
+  const dPinky = Math.hypot(thumbX - ptX[20], thumbY - ptY[20]) / s;
 
-  for (const f of fingers) {
-    const distTip = Math.hypot(wrist.x - f.tip.x, wrist.y - f.tip.y);
-    const distBase = Math.hypot(wrist.x - f.base.x, wrist.y - f.base.y);
-    const r = distBase > 0 ? distTip / distBase : 0;
-    const d = Math.hypot(thumbTip.x - f.tip.x, thumbTip.y - f.tip.y) / s;
+  const extIndex = rIndex > extThreshold;
+  const extMiddle = rMiddle > extThreshold;
+  const extRing = rRing > extThreshold;
+  const extPinky = rPinky > extThreshold;
 
-    rObj[f.key] = r;
-    dObj[f.key] = d;
-    const isExt = r > extThreshold;
-    const isCurl = r < curlThreshold;
-    extObj[f.key] = isExt;
-    curlObj[f.key] = isCurl;
-    relObj[f.key] = !isExt && !isCurl;
-  }
+  const curlIndex = rIndex < curlThreshold;
+  const curlMiddle = rMiddle < curlThreshold;
+  const curlRing = rRing < curlThreshold;
+  const curlPinky = rPinky < curlThreshold;
 
   return {
-    r: rObj as FingerMetrics['r'],
-    d: dObj as FingerMetrics['d'],
-    extended: extObj as FingerMetrics['extended'],
-    curled: curlObj as FingerMetrics['curled'],
-    relaxed: relObj as FingerMetrics['relaxed']
+    r: { index: rIndex, middle: rMiddle, ring: rRing, pinky: rPinky },
+    d: { index: dIndex, middle: dMiddle, ring: dRing, pinky: dPinky },
+    extended: { index: extIndex, middle: extMiddle, ring: extRing, pinky: extPinky },
+    curled: { index: curlIndex, middle: curlMiddle, ring: curlRing, pinky: curlPinky },
+    relaxed: {
+      index: !extIndex && !curlIndex,
+      middle: !extMiddle && !curlMiddle,
+      ring: !extRing && !curlRing,
+      pinky: !extPinky && !curlPinky
+    }
   };
 }
 
@@ -97,35 +128,65 @@ export function computeFingerMetrics(
  */
 export function classifyInstantPose(
   landmarks: NormalizedLandmark[],
-  currentEngagedPinch: 'pinch_index' | 'pinch_middle' | 'pinch_ring' | 'pinch_pinky' | null = null,
+  currentEngagedPinch: PinchPoseName | null = null,
   videoWidth = 640,
   videoHeight = 360
 ): DetectedPoseName {
-  const metrics = computeFingerMetrics(landmarks, videoWidth, videoHeight);
-  if (!metrics) return 'none';
+  const s = fillPixelCoords(landmarks, videoWidth, videoHeight);
+  if (s <= 0) return 'none';
 
-  const { extended, curled, d } = metrics;
   const profile = getActiveCalibrationProfile();
+  const extThreshold = profile.extendedRatio;
+  const curlThreshold = profile.curledRatio;
 
-  // Convert landmarks to pixel coords for geometric calculations
-  const pts = landmarks.map((lm) => ({
-    x: (1 - lm.x) * videoWidth,
-    y: lm.y * videoHeight
-  }));
-  const wrist = pts[0];
-  const midBase = pts[9];
-  const s = Math.hypot(wrist.x - midBase.x, wrist.y - midBase.y);
+  const wristX = ptX[0];
+  const wristY = ptY[0];
+  const midBaseX = ptX[9];
+  const midBaseY = ptY[9];
+  const thumbTipX = ptX[4];
+  const thumbTipY = ptY[4];
+  const thumbJoint2X = ptX[2];
+  const thumbJoint2Y = ptY[2];
 
-  const allFourCurled = curled.index && curled.middle && curled.ring && curled.pinky;
-  const allFourExtended = extended.index && extended.middle && extended.ring && extended.pinky;
+  const rIndex = fingerRatioAt(5, 8);
+  const rMiddle = fingerRatioAt(9, 12);
+  const rRing = fingerRatioAt(13, 16);
+  const rPinky = fingerRatioAt(17, 20);
+
+  const dIndex = Math.hypot(thumbTipX - ptX[8], thumbTipY - ptY[8]) / s;
+  const dMiddle = Math.hypot(thumbTipX - ptX[12], thumbTipY - ptY[12]) / s;
+  const dRing = Math.hypot(thumbTipX - ptX[16], thumbTipY - ptY[16]) / s;
+  const dPinky = Math.hypot(thumbTipX - ptX[20], thumbTipY - ptY[20]) / s;
+
+  const extIndex = rIndex > extThreshold;
+  const extMiddle = rMiddle > extThreshold;
+  const extRing = rRing > extThreshold;
+  const extPinky = rPinky > extThreshold;
+
+  const curlIndex = rIndex < curlThreshold;
+  const curlMiddle = rMiddle < curlThreshold;
+  const curlRing = rRing < curlThreshold;
+  const curlPinky = rPinky < curlThreshold;
+
+  const allFourCurled = curlIndex && curlMiddle && curlRing && curlPinky;
+  const allFourExtended = extIndex && extMiddle && extRing && extPinky;
 
   // 1. Thumbs up:
-  // All four fingers strictly curled, and thumb tip is elevated above landmark 2 by > 0.3 * s
-  const thumbTip = pts[4];
-  const thumbJoint2 = pts[2];
-  const thumbIsAbove = thumbJoint2.y - thumbTip.y > 0.3 * s;
+  // All four fingers strictly curled, thumb extended & pointing decisively upward, separated from palm
+  const thumbExt = Math.hypot(thumbTipX - thumbJoint2X, thumbTipY - thumbJoint2Y) / s;
+  const thumbElev = (thumbJoint2Y - thumbTipY) / s;
+  const thumbFromMidBase = Math.hypot(thumbTipX - midBaseX, thumbTipY - midBaseY) / s;
+  const elevThresh = profile.thumbsUpElevationRatio ?? POSE_CONFIG.THUMBS_UP_ELEVATION_RATIO;
+  const extThresh = profile.thumbsUpExtensionRatio ?? POSE_CONFIG.THUMBS_UP_EXTENSION_RATIO;
 
-  if (allFourCurled && thumbIsAbove) {
+  if (
+    allFourCurled &&
+    thumbExt >= extThresh &&
+    thumbElev >= elevThresh &&
+    thumbExt > 0 &&
+    thumbElev / thumbExt >= 0.65 &&
+    thumbFromMidBase >= 0.45
+  ) {
     return 'thumbs_up';
   }
 
@@ -137,40 +198,32 @@ export function classifyInstantPose(
 
   // 3. Spider-Man signs (Hot Cue):
   // Index and pinky strictly extended, middle and ring strictly curled.
-  // Neither middle nor ring may be in a relaxed/half-bent state!
-  if (extended.index && extended.pinky && curled.middle && curled.ring) {
-    // Distance from thumb tip to middle MCP (9) in hand scale units
-    const distThumbToMidBase = Math.hypot(thumbTip.x - midBase.x, thumbTip.y - midBase.y) / s;
+  if (extIndex && extPinky && curlMiddle && curlRing) {
+    const distThumbToMidBase = Math.hypot(thumbTipX - midBaseX, thumbTipY - midBaseY) / s;
 
-    // Vector along knuckle line from pinky knuckle (17) to index knuckle (5).
-    // Points toward thumb-side of hand regardless of left/right hand or 2D tilt.
-    const indexKnuckle = pts[5];
-    const pinkyKnuckle = pts[17];
-    const kx = indexKnuckle.x - pinkyKnuckle.x;
-    const ky = indexKnuckle.y - pinkyKnuckle.y;
+    const indexKnuckleX = ptX[5];
+    const indexKnuckleY = ptY[5];
+    const kx = indexKnuckleX - ptX[17];
+    const ky = indexKnuckleY - ptY[17];
     const kLen = Math.hypot(kx, ky);
 
-    let hasKnuckleAxis = false;
-    let thumbLateral = 0;
-    if (kLen > 10) {
-      const uKx = kx / kLen;
-      const uKy = ky / kLen;
-      const thumbDx = thumbTip.x - indexKnuckle.x;
-      const thumbDy = thumbTip.y - indexKnuckle.y;
-      thumbLateral = (thumbDx * uKx + thumbDy * uKy) / s;
-      hasKnuckleAxis = true;
-    }
+    const hasKnuckleAxis = kLen > 10;
+    const thumbLateral = hasKnuckleAxis
+      ? ((thumbTipX - indexKnuckleX) * (kx / kLen) + (thumbTipY - indexKnuckleY) * (ky / kLen)) / s
+      : 0;
 
-    // Strict threshold checks using lateral thumb extension + calibrated distance
-    // Inward: thumb folded across curled fingers (Rock On sign 🤘 -> Set Hot Cue)
+    const inwardLat = profile.spidermanInwardLat ?? POSE_CONFIG.SPIDERMAN_INWARD_LAT;
+    const outwardLat = profile.spidermanOutwardLat ?? POSE_CONFIG.SPIDERMAN_OUTWARD_LAT;
+    const inwardDist = profile.spidermanInwardDist;
+    const outwardDist = profile.spidermanOutwardDist;
+
     const thumbIsFoldedAcross = hasKnuckleAxis
-      ? (thumbLateral <= 0.08 && distThumbToMidBase <= profile.spidermanInwardDist)
-      : (distThumbToMidBase <= profile.spidermanInwardDist);
+      ? thumbLateral <= inwardLat && distThumbToMidBase <= inwardDist
+      : distThumbToMidBase <= inwardDist;
 
-    // Outward: thumb extended outward to the side (Spider-Man web shooter / ILY sign 🤟 -> Jump Hot Cue)
     const thumbIsSpreadOut = hasKnuckleAxis
-      ? (thumbLateral >= 0.18 && distThumbToMidBase >= profile.spidermanOutwardDist)
-      : (distThumbToMidBase >= profile.spidermanOutwardDist);
+      ? thumbLateral >= outwardLat && distThumbToMidBase >= outwardDist
+      : distThumbToMidBase >= outwardDist;
 
     if (thumbIsFoldedAcross && !thumbIsSpreadOut) {
       return 'spiderman_inward';
@@ -180,130 +233,171 @@ export function classifyInstantPose(
       return 'spiderman_outward';
     }
 
-    // If thumb is in the ambiguous transition zone between inward and outward (deadband),
-    // do NOT guess! Return 'none' to avoid misfiring.
+    // Deadband zone between inward and outward
     return 'none';
   }
 
+  const releaseThreshold = profile.pinchReleaseDist || POSE_CONFIG.PINCH_RELEASE_DISTANCE;
+
   // 4. Point:
-  // Index extended, middle, ring and pinky strictly curled, and d(index) above pinch release.
-  if (
-    extended.index &&
-    curled.middle &&
-    curled.ring &&
-    curled.pinky &&
-    d.index > POSE_CONFIG.PINCH_RELEASE_DISTANCE
-  ) {
+  // Index extended, middle, ring and pinky strictly curled, and d(index) above calibrated pinch release.
+  if (extIndex && curlMiddle && curlRing && curlPinky && dIndex > releaseThreshold) {
     return 'point';
   }
 
   // 5. Peace:
   // Index and middle strictly extended, ring and pinky strictly curled.
-  if (extended.index && extended.middle && curled.ring && curled.pinky) {
+  if (extIndex && extMiddle && curlRing && curlPinky) {
     return 'peace';
   }
 
   // 6. Pinch (index, middle, ring, or pinky):
-  // Check active pinch retention first
-  const engageThreshold = profile.pinchEngageDist || POSE_CONFIG.PINCH_ENGAGE_DISTANCE;
-  const releaseThreshold = profile.pinchReleaseDist || POSE_CONFIG.PINCH_RELEASE_DISTANCE;
-
+  // Active pinch retention with hysteresis up to releaseThreshold
   if (currentEngagedPinch) {
-    const engagedKey = currentEngagedPinch.replace('pinch_', '') as 'index' | 'middle' | 'ring' | 'pinky';
-    if (d[engagedKey] <= releaseThreshold) {
+    const engagedD =
+      currentEngagedPinch === 'pinch_index'
+        ? dIndex
+        : currentEngagedPinch === 'pinch_middle'
+        ? dMiddle
+        : currentEngagedPinch === 'pinch_ring'
+        ? dRing
+        : dPinky;
+
+    if (engagedD <= releaseThreshold) {
       return currentEngagedPinch;
     }
   }
 
-  // Holistic pinch validation:
-  // A pinch is formed when the thumb meets ONE fingertip while the hand is OPEN / EXTENDED.
-  // If the hand is closed into a fist or semi-closed clump, it must NEVER be classified as a pinch.
-  const pinchCandidates = [
-    { name: 'pinch_index' as const, key: 'index' as const, d: d.index },
-    { name: 'pinch_middle' as const, key: 'middle' as const, d: d.middle },
-    { name: 'pinch_ring' as const, key: 'ring' as const, d: d.ring },
-    { name: 'pinch_pinky' as const, key: 'pinky' as const, d: d.pinky }
-  ];
-
-  pinchCandidates.sort((a, b) => a.d - b.d);
-  const nearest = pinchCandidates[0];
-  const secondNearest = pinchCandidates[1];
-
-  const satisfiesDistance = nearest.d <= engageThreshold;
-  const satisfiesMargin = secondNearest.d - nearest.d >= POSE_CONFIG.PINCH_MARGIN;
-
-  // Holistic hand check for pinch:
-  // 1. Hand cannot be a fist or clumped hand (at least 2 fingers must have r > 1.35)
-  const nonCurledFingers = pinchCandidates.filter((c) => c.key !== nearest.key && !curled[c.key]);
-  const strictlyExtendedOtherFingers = pinchCandidates.filter(
-    (c) => c.key !== nearest.key && extended[c.key]
-  );
-
-  // In a true pinch, the non-pinched fingers are open/extended (at least 2 not curled, and at least 1 or 2 extended)
-  // and the other fingertips must NOT be clustered close to the thumb.
-  const otherTipsFarEnough = pinchCandidates
-    .filter((c) => c.key !== nearest.key)
-    .every((c) => c.d > 0.25);
-
-  const isValidPinch =
-    satisfiesDistance &&
-    satisfiesMargin &&
-    nonCurledFingers.length >= 2 &&
-    (strictlyExtendedOtherFingers.length >= 1 || nonCurledFingers.length === 3) &&
-    otherTipsFarEnough;
-
-  if (isValidPinch) {
-    return nearest.name;
+  // Holistic new-pinch validation (zero-allocation):
+  let nearestIdx = 0;
+  let nearestD = dIndex;
+  let secondNearestD = dMiddle;
+  if (dMiddle < nearestD) {
+    secondNearestD = nearestD;
+    nearestD = dMiddle;
+    nearestIdx = 1;
+  }
+  if (dRing < nearestD) {
+    secondNearestD = nearestD;
+    nearestD = dRing;
+    nearestIdx = 2;
+  } else if (dRing < secondNearestD) {
+    secondNearestD = dRing;
+  }
+  if (dPinky < nearestD) {
+    secondNearestD = nearestD;
+    nearestD = dPinky;
+    nearestIdx = 3;
+  } else if (dPinky < secondNearestD) {
+    secondNearestD = dPinky;
   }
 
-  // 7. Rotate left & Rotate right (only active while paused, transport control)
-  // Requires hand to be rotated by at least POSE_CONFIG.ROTATE_THRESHOLD_DEG (e.g. >= 50 deg from vertical)
-  // so that an upright or slightly angled palm (0 deg to 45 deg) NEVER triggers track restart or cue jump.
-  const palmDx = midBase.x - wrist.x;
-  const palmDy = midBase.y - wrist.y;
-  // In video coordinate space (-y is upward):
+  const defaultEngage = profile.pinchEngageDist || POSE_CONFIG.PINCH_ENGAGE_DISTANCE;
+  const fingerEngage =
+    nearestIdx === 0
+      ? (profile.pinchEngageByFinger?.index ?? defaultEngage)
+      : nearestIdx === 1
+      ? (profile.pinchEngageByFinger?.middle ?? defaultEngage)
+      : nearestIdx === 2
+      ? (profile.pinchEngageByFinger?.ring ?? defaultEngage)
+      : (profile.pinchEngageByFinger?.pinky ?? defaultEngage);
+
+  const satisfiesDistance = nearestD <= fingerEngage;
+  const satisfiesMargin = secondNearestD - nearestD >= POSE_CONFIG.PINCH_MARGIN;
+  const minNonTargetDist = Math.max(POSE_CONFIG.PINCH_NON_TARGET_MIN_DIST, fingerEngage + 0.08);
+
+  if (satisfiesDistance && satisfiesMargin) {
+    let nonCurledOtherCount = 0;
+    let strictlyExtendedOtherCount = 0;
+    let otherTipsFarEnough = true;
+
+    if (nearestIdx !== 0) {
+      if (!curlIndex) nonCurledOtherCount++;
+      if (extIndex) strictlyExtendedOtherCount++;
+      if (dIndex <= minNonTargetDist) otherTipsFarEnough = false;
+    }
+    if (nearestIdx !== 1) {
+      if (!curlMiddle) nonCurledOtherCount++;
+      if (extMiddle) strictlyExtendedOtherCount++;
+      if (dMiddle <= minNonTargetDist) otherTipsFarEnough = false;
+    }
+    if (nearestIdx !== 2) {
+      if (!curlRing) nonCurledOtherCount++;
+      if (extRing) strictlyExtendedOtherCount++;
+      if (dRing <= minNonTargetDist) otherTipsFarEnough = false;
+    }
+    if (nearestIdx !== 3) {
+      if (!curlPinky) nonCurledOtherCount++;
+      if (extPinky) strictlyExtendedOtherCount++;
+      if (dPinky <= minNonTargetDist) otherTipsFarEnough = false;
+    }
+
+    if (nonCurledOtherCount >= 2 && strictlyExtendedOtherCount >= 2 && otherTipsFarEnough) {
+      return nearestIdx === 0
+        ? 'pinch_index'
+        : nearestIdx === 1
+        ? 'pinch_middle'
+        : nearestIdx === 2
+        ? 'pinch_ring'
+        : 'pinch_pinky';
+    }
+  }
+
+  // 7. Rotate left & Rotate right (deliberate wrist tilt, non-curled, non-pinch-releasing)
+  const palmDx = midBaseX - wristX;
+  const palmDy = midBaseY - wristY;
   const palmAngleDeg = Math.atan2(palmDx, -palmDy) * (180 / Math.PI);
 
-  const isRotatedLeft =
-    palmAngleDeg <= -POSE_CONFIG.ROTATE_THRESHOLD_DEG &&
-    palmAngleDeg >= -135 &&
-    (wrist.x - pts[12].x > 0.25 * s || wrist.x - pts[8].x > 0.25 * s || wrist.x - midBase.x > 0.35 * s);
-
-  if (
-    isRotatedLeft &&
+  const canRotate =
     !currentEngagedPinch &&
-    (!curled.middle || !curled.index || allFourExtended || extended.index)
-  ) {
-    return 'rotate_left';
-  }
+    (allFourExtended || (extIndex && rMiddle >= 1.50)) &&
+    nearestD > Math.max(releaseThreshold, 0.52);
 
-  const isRotatedRight =
-    palmAngleDeg >= POSE_CONFIG.ROTATE_THRESHOLD_DEG &&
-    palmAngleDeg <= 135 &&
-    (pts[12].x - wrist.x > 0.25 * s || pts[8].x - wrist.x > 0.25 * s || midBase.x - wrist.x > 0.35 * s);
+  if (canRotate) {
+    const isRotatedLeft =
+      palmAngleDeg <= -POSE_CONFIG.ROTATE_THRESHOLD_DEG &&
+      palmAngleDeg >= -POSE_CONFIG.ROTATE_MAX_DEG &&
+      (wristX - ptX[12] > 0.25 * s || wristX - ptX[8] > 0.25 * s || wristX - midBaseX > 0.35 * s);
 
-  if (
-    isRotatedRight &&
-    !currentEngagedPinch &&
-    (!curled.middle || !curled.index || allFourExtended || extended.index)
-  ) {
-    return 'rotate_right';
+    if (isRotatedLeft) {
+      return 'rotate_left';
+    }
+
+    const isRotatedRight =
+      palmAngleDeg >= POSE_CONFIG.ROTATE_THRESHOLD_DEG &&
+      palmAngleDeg <= POSE_CONFIG.ROTATE_MAX_DEG &&
+      (ptX[12] - wristX > 0.25 * s || ptX[8] - wristX > 0.25 * s || midBaseX - wristX > 0.35 * s);
+
+    if (isRotatedRight) {
+      return 'rotate_right';
+    }
   }
 
   // 8. Open hand:
-  // All four fingers strictly extended (no relaxed half-bent fingers)
-  if (allFourExtended) {
+  // All four fingers strictly extended and thumb not ambiguously pinching any fingertip
+  const idxEngage = profile.pinchEngageByFinger?.index ?? defaultEngage;
+  const midEngage = profile.pinchEngageByFinger?.middle ?? defaultEngage;
+  const ringEngage = profile.pinchEngageByFinger?.ring ?? defaultEngage;
+  const pkyEngage = profile.pinchEngageByFinger?.pinky ?? defaultEngage;
+  const noFingerPinching =
+    nearestD > Math.max(defaultEngage, fingerEngage) &&
+    dIndex > idxEngage &&
+    dMiddle > midEngage &&
+    dRing > ringEngage &&
+    dPinky > pkyEngage;
+
+  if (allFourExtended && noFingerPinching) {
     return 'open';
   }
 
-  // 9. Relaxed / Neutral hand taking a break:
-  // If fingers are bent or in an uncommitted / resting state, return 'none'
+  // 9. Relaxed / Neutral hand
   return 'none';
 }
 
 /**
  * Debounces pose detection over consecutive frames:
- * Instant triggers confirm cleanly without single-frame glitches.
+ * Zero-latency confirmation (1 frame) for thumbs_up, pinches, and instant triggers;
+ * multi-frame confirmation for point and peace.
  */
 export class DebouncedPoseDetector {
   private activePose: DetectedPoseName = 'none';
@@ -313,7 +407,7 @@ export class DebouncedPoseDetector {
 
   update(
     landmarks: NormalizedLandmark[],
-    currentPinch: 'pinch_index' | 'pinch_middle' | 'pinch_ring' | 'pinch_pinky' | null = null,
+    currentPinch: PinchPoseName | null = null,
     videoWidth = 640,
     videoHeight = 360
   ): DetectedPoseName {
@@ -325,7 +419,6 @@ export class DebouncedPoseDetector {
       return this.activePose;
     }
 
-    // Hand pose is absent/different from activePose
     if (this.activePose !== 'none') {
       this.absentCount++;
       if (this.absentCount >= POSE_CONFIG.POSE_END_FRAMES) {
@@ -334,15 +427,19 @@ export class DebouncedPoseDetector {
       }
     }
 
-    const isInstantTrigger = (
+    const isInstantTrigger =
+      raw === 'thumbs_up' ||
+      raw === 'pinch_index' ||
+      raw === 'pinch_middle' ||
+      raw === 'pinch_ring' ||
+      raw === 'pinch_pinky' ||
       raw === 'open' ||
+      raw === 'fist' ||
       raw === 'rotate_left' ||
       raw === 'rotate_right' ||
       raw === 'spiderman_inward' ||
-      raw === 'spiderman_outward' ||
-      raw === 'fist' ||
-      raw === 'thumbs_up'
-    );
+      raw === 'spiderman_outward';
+
     const requiredFrames = isInstantTrigger ? 1 : POSE_CONFIG.POSE_CONFIRM_FRAMES;
 
     if (raw === this.candidatePose) {
@@ -369,7 +466,7 @@ export class DebouncedPoseDetector {
     return this.activePose;
   }
 
-  reset() {
+  reset(): void {
     this.activePose = 'none';
     this.candidatePose = 'none';
     this.candidateCount = 0;

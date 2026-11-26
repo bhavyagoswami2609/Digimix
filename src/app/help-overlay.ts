@@ -1,5 +1,34 @@
 import { appStore } from './store.ts';
-import { HandGestureVisualState } from '../gesture/controller.ts';
+import { HandGestureVisualStateCompat } from '../ui/pose-chip.ts';
+
+const PARAM_TO_GESTURE: Record<string, string> = {
+  VOL: 'Volume',
+  BASS: 'Bass',
+  MID: 'Mid',
+  TREBLE: 'Treble',
+  TEMPO: 'Tempo',
+  XFADE: 'Crossfader',
+  'PLAY/PAUSE': 'Play_Pause',
+  RESTART: 'Restart',
+  CUE: 'Cue_Paused',
+  RESET: 'Reset'
+};
+
+const VALID_GESTURE_ATTRS = new Set([
+  'Volume',
+  'Bass',
+  'Mid',
+  'Treble',
+  'Tempo',
+  'Crossfader',
+  'Play_Pause',
+  'Set_HotCue',
+  'Jump_HotCue',
+  'Restart',
+  'Cue_Paused',
+  'Reset',
+  'This list'
+]);
 
 export class HelpGesturesOverlay {
   private element: HTMLElement | null = null;
@@ -39,23 +68,23 @@ export class HelpGesturesOverlay {
           <tbody>
             <tr data-gesture="Volume">
               <td>Volume</td>
-              <td>Thumb touches index fingertip</td>
-              <td>Move up or down</td>
+              <td>Thumb pinches index fingertip (other fingers open)</td>
+              <td>Grabs immediately (0 ms); move up or down</td>
             </tr>
             <tr data-gesture="Bass">
               <td>Bass</td>
-              <td>Thumb touches middle fingertip</td>
-              <td>Move up or down</td>
+              <td>Thumb pinches middle fingertip (other fingers open)</td>
+              <td>Grabs immediately (0 ms); move up or down</td>
             </tr>
             <tr data-gesture="Mid">
               <td>Mid</td>
-              <td>Thumb touches ring fingertip</td>
-              <td>Move up or down</td>
+              <td>Thumb pinches ring fingertip (other fingers open)</td>
+              <td>Grabs immediately (0 ms); move up or down</td>
             </tr>
             <tr data-gesture="Treble">
               <td>Treble</td>
-              <td>Thumb touches pinky fingertip</td>
-              <td>Move up or down</td>
+              <td>Thumb pinches pinky fingertip (other fingers open)</td>
+              <td>Grabs immediately (0 ms); move up or down</td>
             </tr>
             <tr data-gesture="Tempo">
               <td>Tempo</td>
@@ -69,23 +98,28 @@ export class HelpGesturesOverlay {
             </tr>
             <tr data-gesture="Play_Pause">
               <td>Play or pause</td>
-              <td>Open hand wide (all 5 fingers) or Thumbs up</td>
-              <td>Starts or pauses instantly</td>
+              <td>Thumbs up (four fingers curled, thumb straight up)</td>
+              <td>Starts or pauses immediately (0 ms delay)</td>
             </tr>
             <tr data-gesture="Set_HotCue">
               <td>Set Hot Cue</td>
-              <td>Spider-Man sign, thumb inward</td>
+              <td>Rock-On sign (index &amp; pinky up, thumb tucked inward)</td>
               <td>Places Hot Cue 1 at current beat</td>
             </tr>
             <tr data-gesture="Jump_HotCue">
               <td>Jump to Hot Cue</td>
-              <td>Spider-Man sign, thumb outward</td>
+              <td>Spider-Man sign (index &amp; pinky up, thumb pointed outward)</td>
               <td>Jumps to Hot Cue 1 and plays</td>
             </tr>
             <tr data-gesture="Restart">
               <td>Restart</td>
-              <td>Rotate hand towards the left</td>
-              <td>Starts from the beginning of the track</td>
+              <td>Deliberate open-hand tilt left (≥ 55°, while paused)</td>
+              <td>Restarts from 0:00 and plays</td>
+            </tr>
+            <tr data-gesture="Cue_Paused">
+              <td>Cue (paused)</td>
+              <td>Deliberate open-hand tilt right (≥ 55°, while paused)</td>
+              <td>Jumps to Hot Cue and stays paused</td>
             </tr>
             <tr data-gesture="Reset">
               <td>Reset</td>
@@ -103,6 +137,7 @@ export class HelpGesturesOverlay {
         <div class="overlay-notes">
           <div>Sync matches tempo and lines up the beats. It works best on steady electronic tracks.</div>
           <div>Changing tempo also changes pitch.</div>
+          <div>Releasing a pinch briefly guards transport actions so letting go never pauses or restarts.</div>
         </div>
 
         <div style="margin-top: var(--space-8);">
@@ -119,6 +154,8 @@ export class HelpGesturesOverlay {
               <tr><td class="mono">2</td><td>Sync deck B</td></tr>
               <tr><td class="mono">Q</td><td>Deck A slower</td></tr>
               <tr><td class="mono">W</td><td>Deck A faster</td></tr>
+              <tr><td class="mono">E</td><td>Deck A Hot Cue (Shift+E to set)</td></tr>
+              <tr><td class="mono">I</td><td>Deck B Hot Cue (Shift+I to set)</td></tr>
               <tr><td class="mono">O</td><td>Deck B slower</td></tr>
               <tr><td class="mono">P</td><td>Deck B faster</td></tr>
               <tr><td class="mono">M</td><td>Mute or unmute</td></tr>
@@ -145,7 +182,7 @@ export class HelpGesturesOverlay {
     });
   }
 
-  updateLiveHighlighting(visuals: HandGestureVisualState[]) {
+  updateLiveHighlighting(visuals: HandGestureVisualStateCompat[]) {
     if (!this.element) return;
     const rows = this.element.querySelectorAll('#gestures-table tbody tr');
 
@@ -154,12 +191,25 @@ export class HelpGesturesOverlay {
     });
 
     for (const v of visuals) {
-      if (!v.poseName) continue;
-      let targetAttr = v.poseName;
-      if (v.poseName === 'Play' || v.poseName === 'Pause') targetAttr = 'Play_Pause';
-      if (v.poseName === 'Set Cue') targetAttr = 'Set_HotCue';
-      if (v.poseName === 'Hot Cue') targetAttr = 'Jump_HotCue';
-      if (v.poseName === 'Restart') targetAttr = 'Restart';
+      const p = v.poseName ?? '';
+      let targetAttr = '';
+      if (p === 'Play' || p === 'Pause' || p === 'Playing' || p === 'Paused') {
+        targetAttr = 'Play_Pause';
+      } else if (p.startsWith('Set Cue') || p === 'Cue Set') {
+        targetAttr = 'Set_HotCue';
+      } else if (p === 'Hot Cue' || p === 'Cue Jumped') {
+        targetAttr = 'Jump_HotCue';
+      } else if (p === 'Cue') {
+        targetAttr = 'Cue_Paused';
+      } else if (p === 'Matched') {
+        targetAttr = 'Tempo';
+      } else if (VALID_GESTURE_ATTRS.has(p)) {
+        targetAttr = p;
+      } else if (p !== 'Guarded' && v.activeParameterLabel && PARAM_TO_GESTURE[v.activeParameterLabel]) {
+        targetAttr = PARAM_TO_GESTURE[v.activeParameterLabel];
+      }
+
+      if (!targetAttr || !VALID_GESTURE_ATTRS.has(targetAttr)) continue;
 
       const row = this.element.querySelector(`[data-gesture="${targetAttr}"]`);
       if (row) {

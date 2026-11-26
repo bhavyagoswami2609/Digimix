@@ -2,6 +2,7 @@ import { appStore } from './store.ts';
 import { TrackedHand } from '../vision/tracker-client.ts';
 import { CalibrationModal } from '../ui/calibration-modal.ts';
 import { getActiveCalibrationProfile, resetCalibrationProfile } from '../vision/calibration.ts';
+import { cameraService } from '../vision/camera.ts';
 
 export class TuningPanel {
   private element: HTMLElement | null = null;
@@ -44,12 +45,12 @@ export class TuningPanel {
       <div class="tuning-row" style="background: var(--color-surface-2); padding: var(--space-12); border-radius: var(--radius-control); display: flex; flex-direction: column; gap: var(--space-8);">
         <div style="display: flex; justify-content: space-between; align-items: center;">
           <span style="font-weight: 600; font-size: 13px;">Hand Calibration</span>
-          <span class="mono" style="font-size: 11px; padding: 2px 6px; border-radius: 4px; background: ${profile.isCalibrated ? 'rgba(79, 163, 209, 0.15)' : 'rgba(255, 255, 255, 0.05)'}; color: ${profile.isCalibrated ? '#4FA3D1' : 'var(--color-text-dim)'};">
+          <span id="tuning-calibration-status" class="mono" style="font-size: 11px; padding: 2px 6px; border-radius: 4px; background: ${profile.isCalibrated ? 'rgba(79, 163, 209, 0.15)' : 'rgba(255, 255, 255, 0.05)'}; color: ${profile.isCalibrated ? '#4FA3D1' : 'var(--color-text-dim)'};">
             ${profile.isCalibrated ? '✓ Calibrated' : 'Default ratios'}
           </span>
         </div>
         <div style="font-size: 12px; color: var(--color-text-dim); line-height: 1.4;">
-          Calibrates finger ratios and the deadband between Spider-Man inward & outward so resting hands never false-trigger.
+          Calibrates all 9 active hand shapes (Open, Fist, Thumbs Up, Rock-On, Spider-Man, and Pinches) so resting or releasing hands never false-trigger.
         </div>
         <div style="display: flex; gap: var(--space-8); margin-top: 4px;">
           <button class="primary" id="btn-start-calibration" style="flex: 1; padding: 6px 12px; font-size: 13px;">Run Calibration Sweep</button>
@@ -185,6 +186,7 @@ export class TuningPanel {
     });
 
     this.element.querySelector('#btn-start-calibration')?.addEventListener('click', () => {
+      this.calibrationModal?.attachMediaStream(cameraService.getStream());
       this.calibrationModal?.show();
     });
 
@@ -222,8 +224,22 @@ export class TuningPanel {
     }
   }
 
+  isCalibrationOpen(): boolean {
+    return this.calibrationModal?.getIsOpen() ?? false;
+  }
+
   updateFingerDebug(hands: TrackedHand[], videoWidth = 640, videoHeight = 360) {
     if (!this.element) return;
+
+    if (this.calibrationModal?.getIsOpen()) {
+      this.calibrationModal.processFrame(
+        hands[0]?.rawLandmarks ?? [],
+        performance.now(),
+        videoWidth,
+        videoHeight
+      );
+    }
+
     const debugBox = this.element.querySelector('#finger-debug-view');
     if (!debugBox) return;
 
@@ -238,10 +254,6 @@ export class TuningPanel {
     for (const hand of hands) {
       const lms = hand.rawLandmarks;
       if (lms.length < 21) continue;
-
-      if (this.calibrationModal?.getIsOpen()) {
-        this.calibrationModal.processFrame(lms, performance.now(), videoWidth, videoHeight);
-      }
 
       // Pixel coords
       const pts = lms.map((lm) => ({
@@ -297,6 +309,10 @@ export class TuningPanel {
   }
 
   unmount(): void {
+    if (this.calibrationModal) {
+      this.calibrationModal.hide();
+      this.calibrationModal = null;
+    }
     if (this.unsubscribe) {
       this.unsubscribe();
       this.unsubscribe = null;

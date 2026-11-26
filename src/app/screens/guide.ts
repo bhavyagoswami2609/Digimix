@@ -11,13 +11,13 @@ const GUIDE_STEPS = [
   {
     num: '02 / 04',
     heading: 'Pinch, then move.',
-    body: 'Touch your thumb to a fingertip to pick a control. Index finger is volume, middle is bass, ring is mid, pinky is treble. Move your hand up to raise it and down to lower it. Let go to reposition. The next pinch continues from where you left off. Pinch the same finger twice, quickly and without moving, to reset that control.',
+    body: 'Touch your thumb to a fingertip with your other fingers open to grab a control immediately. Index finger is volume, middle is bass, ring is mid, pinky is treble. Move your hand up to raise it and down to lower it. Let go to reposition—releasing a pinch briefly guards playback triggers so letting go never pauses or restarts. Pinch the same finger twice, quickly and without moving, to reset that control.',
     highlight: 'vol-bass'
   },
   {
     num: '03 / 04',
     heading: 'Crossfader, tempo and playback.',
-    body: 'Point with one finger and slide left or right for the crossfader. Hold up two fingers like a peace sign and move up or down to change that deck\'s tempo. When the Match readout says Matched, the two decks are in time. Hold a thumbs up for half a second to play or pause. Hold a fist for half a second to return to the cue point.',
+    body: "Point with one finger and slide left or right for the crossfader. Hold up two fingers like a peace sign and move up or down to change that deck's tempo. When the Match readout says Matched, the two decks are in time. Show a thumbs up to play or pause immediately with zero delay. Use Rock-On (thumb tucked in) to set a Hot Cue, Spider-Man (thumb out) to jump to it, or tilt your open hand left to restart from 0:00 and right to cue while paused.",
     highlight: 'crossfader'
   },
   {

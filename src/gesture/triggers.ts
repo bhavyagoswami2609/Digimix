@@ -24,7 +24,7 @@ export class TriggerDetector {
   private fired = false;
   private cooldownUntilTime = 0;
   private activeAction: TriggerAction | null = null;
-  private absentStartTime = 0;
+  private absentStartTime: number | null = null;
   private latchedActionType: string | null = null;
 
   // Minimum continuous rest period (ms) required to re-arm the exact same sign without visiting rest zone
@@ -49,7 +49,7 @@ export class TriggerDetector {
         this.holdStartTime = 0;
       }
 
-      if (this.absentStartTime === 0) {
+      if (this.absentStartTime === null) {
         this.absentStartTime = now;
       } else if (now - this.absentStartTime >= this.restResetMs) {
         // Hand has been in continuous rest/neutral for >= restResetMs
@@ -67,12 +67,12 @@ export class TriggerDetector {
 
     // Pose is active!
     // Check if hand was in continuous rest long enough before resuming
-    if (this.absentStartTime > 0 && now - this.absentStartTime >= this.restResetMs) {
+    if (this.absentStartTime !== null && now - this.absentStartTime >= this.restResetMs) {
       this.fired = false;
       this.latchedActionType = null;
       this.activeAction = null;
     }
-    this.absentStartTime = 0;
+    this.absentStartTime = null;
 
     // Check if the user transitioned to a different action type (e.g. play_pause -> restart, or set_hotcue)
     const isDifferentActionType = this.activeAction !== null && action.type !== this.activeAction.type;
@@ -129,7 +129,7 @@ export class TriggerDetector {
     this.fired = false;
     this.latchedActionType = null;
     this.activeAction = null;
-    this.absentStartTime = 0;
+    this.absentStartTime = null;
     this.cooldownUntilTime = 0;
   }
 

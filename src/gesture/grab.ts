@@ -41,11 +41,12 @@ export class GrabController {
     palmY: number,
     now: number
   ) {
+    const immediateArm = CONTROL_CONFIG.ARMING_PERIOD_MS <= 0;
     this.activeGrab = {
       target,
       startTime: now,
-      isArmed: false,
-      armedTime: 0,
+      isArmed: immediateArm,
+      armedTime: immediateArm ? now : 0,
       anchorPalmX: palmX,
       anchorPalmY: palmY,
       anchorU: currentU,
@@ -74,7 +75,7 @@ export class GrabController {
       grab.maxMovement = distFromStart;
     }
 
-    // 1. Arming period (120ms): nothing changes
+    // 1. Optional arming period (0 ms by default for zero-latency engagement)
     if (!grab.isArmed) {
       if (now - grab.startTime >= CONTROL_CONFIG.ARMING_PERIOD_MS) {
         grab.isArmed = true;

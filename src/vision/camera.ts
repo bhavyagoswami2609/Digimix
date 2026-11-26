@@ -3,6 +3,8 @@ import { VISION_CONFIG } from '../config.ts';
 export class CameraService {
   private stream: MediaStream | null = null;
   private videoEl: HTMLVideoElement | null = null;
+  private beforeUnloadBound = () => this.stopCamera();
+  private hasBeforeUnload = false;
 
   async startCamera(videoElement: HTMLVideoElement): Promise<MediaStream> {
     this.videoEl = videoElement;
@@ -26,9 +28,10 @@ export class CameraService {
     await videoElement.play().catch(() => {});
 
     // Ensure tracks stop when closing tab
-    window.addEventListener('beforeunload', () => {
-      this.stopCamera();
-    });
+    if (!this.hasBeforeUnload) {
+      window.addEventListener('beforeunload', this.beforeUnloadBound);
+      this.hasBeforeUnload = true;
+    }
 
     return stream;
   }
@@ -38,6 +41,10 @@ export class CameraService {
   }
 
   stopCamera() {
+    if (this.hasBeforeUnload) {
+      window.removeEventListener('beforeunload', this.beforeUnloadBound);
+      this.hasBeforeUnload = false;
+    }
     if (this.stream) {
       this.stream.getTracks().forEach((track) => track.stop());
       this.stream = null;

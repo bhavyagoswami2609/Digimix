@@ -3,17 +3,24 @@ import { ScreenComponent } from '../router.ts';
 import { AUDIO_CONFIG } from '../../config.ts';
 import { audioEngine } from '../../audio/engine.ts';
 import { CalibrationModal } from '../../ui/calibration-modal.ts';
+import { HandOverlayRenderer } from '../../ui/hand-overlay.ts';
 import { getActiveCalibrationProfile } from '../../vision/calibration.ts';
+import { cameraService } from '../../vision/camera.ts';
 import { trackerClient } from '../../vision/tracker-client.ts';
 
 export class SetupScreen implements ScreenComponent {
   private element: HTMLElement | null = null;
   private unsubscribe: (() => void) | null = null;
-  private cameraStream: MediaStream | null = null;
   private calibrationModal: CalibrationModal | null = null;
+  private cameraHandOverlay: HandOverlayRenderer | null = null;
   private isTrackingInSetup = false;
+  private isMounted = false;
+  private lastCamActionsKey = '';
+  private calibrationLeadsToStage = false;
 
   mount(container: HTMLElement): void {
+    this.isMounted = true;
+    this.lastCamActionsKey = '';
     this.element = document.createElement('div');
     this.element.className = 'screen screen-setup';
 
@@ -88,6 +95,12 @@ export class SetupScreen implements ScreenComponent {
         </div>
       </div>
     `;
+
+    const camCanvas = this.element.querySelector('#camera-canvas') as HTMLCanvasElement | null;
+    if (camCanvas) {
+      this.cameraHandOverlay = new HandOverlayRenderer(camCanvas);
+      this.cameraHandOverlay.resize(camCanvas.clientWidth || 440, camCanvas.clientHeight || 240);
+    }
 
     this.attachEvents();
     this.updateView();
@@ -180,26 +193,20 @@ export class SetupScreen implements ScreenComponent {
   }
 
   private async handleRequestCamera() {
+    const video = this.element?.querySelector('#camera-video') as HTMLVideoElement | null;
+    if (!video) return;
+
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          width: { ideal: 640 },
-          height: { ideal: 360 },
-          frameRate: { ideal: 60 },
-          facingMode: 'user'
-        },
-        audio: false
-      });
-      this.cameraStream = stream;
+      const stream = await cameraService.startCamera(video);
+      if (!this.isMounted) {
+        cameraService.stopCamera();
+        return;
+      }
+
+      video.srcObject = stream;
+      video.style.display = 'block';
       appStore.setCameraPermission('granted');
       appStore.setCameraStreamActive(true);
-
-      const video = this.element?.querySelector('#camera-video') as HTMLVideoElement | null;
-      if (video) {
-        video.srcObject = stream;
-        video.style.display = 'block';
-        video.play().catch(() => {});
-      }
     } catch (err: unknown) {
       const error = err as { name?: string };
       if (error && (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError')) {
@@ -221,54 +228,80 @@ export class SetupScreen implements ScreenComponent {
     const camActions = this.element.querySelector('#camera-actions') as HTMLElement;
     const camVideo = this.element.querySelector('#camera-video') as HTMLVideoElement;
 
+    const profile = getActiveCalibrationProfile();
+    const actionsKey = `${state.camera.permission}:${profile.isCalibrated}`;
+
     if (state.camera.permission === 'granted') {
       camStatusMsg.style.display = 'none';
-      const profile = getActiveCalibrationProfile();
-      camActions.innerHTML = `
-        <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
-          <span class="mono" style="font-size: 13px; color: var(--color-text-dim);">Camera on.</span>
-          <button id="btn-setup-calibrate" style="padding: 4px 10px; font-size: 12px;">
-            ${profile.isCalibrated ? '✓ Calibrated' : 'Calibrate Hand Ratios'}
-          </button>
-        </div>
-      `;
+      const existingStream = cameraService.getStream();
+      if (existingStream) {
+        if (camVideo.srcObject !== existingStream) {
+          camVideo.srcObject = existingStream;
+          camVideo.play().catch(() => {});
+        }
+        camVideo.style.display = 'block';
+      }
 
-      this.element.querySelector('#btn-setup-calibrate')?.addEventListener('click', () => {
-        this.startCalibrationFlow(false);
-      });
+      if (this.lastCamActionsKey !== actionsKey) {
+        this.lastCamActionsKey = actionsKey;
+        camActions.innerHTML = `
+          <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
+            <span class="mono" style="font-size: 13px; color: var(--color-text-dim);">Camera on.</span>
+            <button id="btn-setup-calibrate" style="padding: 4px 10px; font-size: 12px;">
+              ${profile.isCalibrated ? '✓ Calibrated' : 'Calibrate Hand Ratios'}
+            </button>
+          </div>
+        `;
+
+        this.element.querySelector('#btn-setup-calibrate')?.addEventListener('click', () => {
+          this.startCalibrationFlow(false);
+        });
+      }
     } else if (state.camera.permission === 'denied') {
       camVideo.style.display = 'none';
       camStatusMsg.style.display = 'block';
       camStatusMsg.textContent = "The camera is blocked. Allow it in your browser's site settings, or continue with the mouse.";
-      camActions.innerHTML = `
-        <button id="btn-camera-try-again">Try again</button>
-        <button id="btn-camera-mouse-instead">Use the mouse instead</button>
-      `;
-      this.element.querySelector('#btn-camera-try-again')?.addEventListener('click', () => this.handleRequestCamera());
-      this.element.querySelector('#btn-camera-mouse-instead')?.addEventListener('click', () => {
-        appStore.setCameraPermission('mouse-only');
-      });
+      if (this.lastCamActionsKey !== actionsKey) {
+        this.lastCamActionsKey = actionsKey;
+        camActions.innerHTML = `
+          <button id="btn-camera-try-again">Try again</button>
+          <button id="btn-camera-mouse-instead">Use the mouse instead</button>
+        `;
+        this.element.querySelector('#btn-camera-try-again')?.addEventListener('click', () => this.handleRequestCamera());
+        this.element.querySelector('#btn-camera-mouse-instead')?.addEventListener('click', () => {
+          appStore.setCameraPermission('mouse-only');
+        });
+      }
     } else if (state.camera.permission === 'not-found') {
       camVideo.style.display = 'none';
       camStatusMsg.style.display = 'block';
       camStatusMsg.textContent = 'No camera found.';
-      camActions.innerHTML = `<button id="btn-camera-mouse-instead">Use the mouse instead</button>`;
-      this.element.querySelector('#btn-camera-mouse-instead')?.addEventListener('click', () => {
-        appStore.setCameraPermission('mouse-only');
-      });
+      if (this.lastCamActionsKey !== actionsKey) {
+        this.lastCamActionsKey = actionsKey;
+        camActions.innerHTML = `<button id="btn-camera-mouse-instead">Use the mouse instead</button>`;
+        this.element.querySelector('#btn-camera-mouse-instead')?.addEventListener('click', () => {
+          appStore.setCameraPermission('mouse-only');
+        });
+      }
     } else if (state.camera.permission === 'mouse-only') {
       camVideo.style.display = 'none';
       camStatusMsg.style.display = 'block';
       camStatusMsg.textContent = 'Operating with mouse controls.';
-      camActions.innerHTML = `<button id="btn-camera-try-again">Allow camera</button>`;
-      this.element.querySelector('#btn-camera-try-again')?.addEventListener('click', () => this.handleRequestCamera());
+      if (this.lastCamActionsKey !== actionsKey) {
+        this.lastCamActionsKey = actionsKey;
+        camActions.innerHTML = `<button id="btn-camera-try-again">Allow camera</button>`;
+        this.element.querySelector('#btn-camera-try-again')?.addEventListener('click', () => this.handleRequestCamera());
+      }
     } else {
       // prompt state
       camVideo.style.display = 'none';
       camStatusMsg.style.display = 'block';
       camStatusMsg.textContent = 'Deckhand needs your webcam to see your hands. Video is processed here and never uploaded.';
-      camActions.innerHTML = `<button class="primary" id="btn-allow-camera">Allow camera</button>`;
-      this.element.querySelector('#btn-allow-camera')?.addEventListener('click', () => this.handleRequestCamera());
+      if (this.lastCamActionsKey !== actionsKey) {
+        this.lastCamActionsKey = actionsKey;
+        camActions.innerHTML = `<button class="primary" id="btn-allow-camera">Allow camera</button>`;
+        this.element.querySelector('#btn-allow-camera')?.addEventListener('click', () => this.handleRequestCamera());
+      }
     }
 
     // Tracks panel update
@@ -292,16 +325,25 @@ export class SetupScreen implements ScreenComponent {
 
     if (missing.length === 0) {
       btnOpenMixer.disabled = false;
-      const profile = getActiveCalibrationProfile();
 
       if (state.camera.permission === 'granted') {
         if (!profile.isCalibrated) {
           btnOpenMixer.textContent = 'Calibrate & Open Mixer';
           btnOpenMixer.style.minWidth = '240px';
-          missingLines.innerHTML = '<span style="color: var(--color-deck-b); font-size: 13px;">Next: 30-sec hand sweep to lock in your ratios before mixing</span>';
+          missingLines.textContent = '';
+          const note = document.createElement('span');
+          note.style.color = 'var(--color-deck-b)';
+          note.style.fontSize = '13px';
+          note.textContent = 'Next: 30-sec hand sweep to lock in your ratios before mixing';
+          missingLines.appendChild(note);
         } else {
           btnOpenMixer.textContent = 'Open the mixer';
-          missingLines.innerHTML = '<span style="color: var(--color-text-dim); font-size: 12px;">Hand ratios calibrated ✓</span>';
+          missingLines.textContent = '';
+          const note = document.createElement('span');
+          note.style.color = 'var(--color-text-dim)';
+          note.style.fontSize = '12px';
+          note.textContent = 'Hand ratios calibrated ✓';
+          missingLines.appendChild(note);
         }
       } else {
         btnOpenMixer.textContent = 'Open the mixer';
@@ -310,7 +352,12 @@ export class SetupScreen implements ScreenComponent {
     } else {
       btnOpenMixer.disabled = true;
       btnOpenMixer.textContent = 'Open the mixer';
-      missingLines.innerHTML = missing.map(m => `<div>${m}</div>`).join('');
+      missingLines.textContent = '';
+      for (const m of missing) {
+        const line = document.createElement('div');
+        line.textContent = m;
+        missingLines.appendChild(line);
+      }
     }
   }
 
@@ -329,24 +376,42 @@ export class SetupScreen implements ScreenComponent {
   }
 
   private startCalibrationFlow(leadsToStage = false) {
+    this.calibrationLeadsToStage = leadsToStage;
     const camVideo = this.element?.querySelector('#camera-video') as HTMLVideoElement | null;
+    const camCanvas = this.element?.querySelector('#camera-canvas') as HTMLCanvasElement | null;
+    if (!this.cameraHandOverlay && camCanvas) {
+      this.cameraHandOverlay = new HandOverlayRenderer(camCanvas);
+      this.cameraHandOverlay.resize(camCanvas.clientWidth || 440, camCanvas.clientHeight || 240);
+    }
+
     if (!this.calibrationModal) {
       this.calibrationModal = new CalibrationModal(() => {
         this.updateView();
-        if (leadsToStage) {
+        if (this.calibrationLeadsToStage) {
           appStore.setScreen('stage');
         }
       });
     }
 
     this.calibrationModal.setFinishButtonText(leadsToStage ? 'Open Mixer' : 'Done');
+    this.calibrationModal.attachMediaStream(cameraService.getStream());
 
     // Start tracker on setup camera video if not already tracking
     if (!this.isTrackingInSetup && camVideo) {
       this.isTrackingInSetup = true;
       trackerClient.start(camVideo, (hands, vw, vh) => {
-        if (this.calibrationModal?.getIsOpen() && hands[0]) {
-          this.calibrationModal.processFrame(hands[0].rawLandmarks, performance.now(), vw, vh);
+        const cw = camCanvas?.clientWidth || 440;
+        const ch = camCanvas?.clientHeight || 240;
+        this.cameraHandOverlay?.resize(cw, ch);
+        this.cameraHandOverlay?.render(hands, vw, vh, cw, ch);
+
+        if (this.calibrationModal?.getIsOpen()) {
+          this.calibrationModal.processFrame(
+            hands[0]?.rawLandmarks ?? [],
+            performance.now(),
+            vw,
+            vh
+          );
         }
       });
     }
@@ -375,19 +440,40 @@ export class SetupScreen implements ScreenComponent {
         tempoStr = 'Tempo not found. Type a BPM to enable Sync.';
       }
 
-      content.innerHTML = `
-        <div class="track-file-info">
-          <div class="track-name">${deck.file.name}</div>
-          <div class="track-meta">
-            ${deck.file.durationSec > 0 ? `<span>${durStr}</span>` : ''}
-            <span>${tempoStr}</span>
-          </div>
-        </div>
-      `;
+      content.textContent = '';
+
+      const infoEl = document.createElement('div');
+      infoEl.className = 'track-file-info';
+
+      const nameEl = document.createElement('div');
+      nameEl.className = 'track-name';
+      nameEl.textContent = deck.file.name;
+      infoEl.appendChild(nameEl);
+
+      const metaEl = document.createElement('div');
+      metaEl.className = 'track-meta';
+
+      if (deck.file.durationSec > 0) {
+        const durEl = document.createElement('span');
+        durEl.textContent = durStr;
+        metaEl.appendChild(durEl);
+      }
+
+      const tempoEl = document.createElement('span');
+      tempoEl.textContent = tempoStr;
+      metaEl.appendChild(tempoEl);
+
+      infoEl.appendChild(metaEl);
+      content.appendChild(infoEl);
     }
   }
 
   unmount(): void {
+    if (!this.isMounted && !this.element) return;
+    this.isMounted = false;
+    this.lastCamActionsKey = '';
+    this.calibrationLeadsToStage = false;
+
     if (this.unsubscribe) {
       this.unsubscribe();
       this.unsubscribe = null;
@@ -396,24 +482,31 @@ export class SetupScreen implements ScreenComponent {
       this.calibrationModal.hide();
       this.calibrationModal = null;
     }
+    if (this.cameraHandOverlay) {
+      this.cameraHandOverlay.clear();
+      this.cameraHandOverlay = null;
+    }
+
+    const nextScreen = appStore.getState().currentScreen;
     if (this.isTrackingInSetup) {
       this.isTrackingInSetup = false;
-      const nextScreen = appStore.getState().currentScreen;
       if (nextScreen !== 'stage') {
         trackerClient.stop();
       }
     }
-    if (this.cameraStream) {
-      // Keep camera stream active if moving to Stage, or stop if unmounting completely
-      // Runtime safety rule: "Stop every track when leaving the Stage or closing the tab."
-      // Moving from Setup to Stage keeps the track alive, but if navigating away from setup back to landing/guide, stop it:
-      const nextScreen = appStore.getState().currentScreen;
-      if (nextScreen !== 'stage') {
-        this.cameraStream.getTracks().forEach(t => t.stop());
-        this.cameraStream = null;
-        appStore.setCameraStreamActive(false);
+    // Keep camera stream active if moving to Stage, or stop if unmounting completely
+    if (nextScreen !== 'stage') {
+      const hadStream = cameraService.getStream() !== null;
+      cameraService.stopCamera();
+      if (hadStream && appStore.getState().camera.isStreamActive) {
+        queueMicrotask(() => {
+          if (!cameraService.getStream() && appStore.getState().camera.isStreamActive) {
+            appStore.setCameraStreamActive(false);
+          }
+        });
       }
     }
+
     if (this.element && this.element.parentElement) {
       this.element.parentElement.removeChild(this.element);
     }

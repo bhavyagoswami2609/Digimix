@@ -26,6 +26,7 @@ export class TrackerClient {
   private isRunning = false;
   private isWorkerBusy = false;
   private hasPendingFrame = false;
+  private loopToken = 0;
   private nextHandId = 1;
 
   private activeVisibleHands: TrackedHand[] = [];
@@ -59,14 +60,16 @@ export class TrackerClient {
   }
 
   start(videoElement: HTMLVideoElement, onTrack: TrackingCallback) {
+    this.loopToken++;
     this.videoEl = videoElement;
     this.onTrackCallback = onTrack;
     this.isRunning = true;
     this.hasPendingFrame = false;
-    this.scheduleNextFrame();
+    this.scheduleNextFrame(this.loopToken);
   }
 
   stop() {
+    this.loopToken++;
     this.isRunning = false;
     this.isWorkerBusy = false;
     this.hasPendingFrame = false;
@@ -76,28 +79,30 @@ export class TrackerClient {
     this.persistentHands.clear();
   }
 
-  private scheduleNextFrame() {
-    if (!this.isRunning || !this.videoEl) return;
+  private scheduleNextFrame(token: number) {
+    if (!this.isRunning || !this.videoEl || token !== this.loopToken) return;
 
     if ('requestVideoFrameCallback' in this.videoEl) {
       // Chrome / Safari modern video frame callback
       (this.videoEl as unknown as { requestVideoFrameCallback: (cb: () => void) => void }).requestVideoFrameCallback(() => {
+        if (!this.isRunning || token !== this.loopToken) return;
         if (this.isWorkerBusy) {
           this.hasPendingFrame = true;
         } else {
           this.processFrame();
         }
-        this.scheduleNextFrame();
+        this.scheduleNextFrame(token);
       });
     } else {
       // Fallback requestAnimationFrame
       requestAnimationFrame(() => {
+        if (!this.isRunning || token !== this.loopToken) return;
         if (this.isWorkerBusy) {
           this.hasPendingFrame = true;
         } else {
           this.processFrame();
         }
-        this.scheduleNextFrame();
+        this.scheduleNextFrame(token);
       });
     }
   }
@@ -150,6 +155,7 @@ export class TrackerClient {
 
     if (data.type === 'result') {
       this.isWorkerBusy = false;
+      if (!this.isRunning) return;
       const now = performance.now();
       const captureTime = data.captureTime;
       const latency = now - captureTime;
@@ -175,7 +181,11 @@ export class TrackerClient {
       const visibleHands = this.updateTrackedHands(rawHandsLandmarks, now);
 
       if (this.onTrackCallback && this.videoEl) {
-        this.onTrackCallback(visibleHands, this.videoEl.videoWidth, this.videoEl.videoHeight);
+        this.onTrackCallback(
+          visibleHands,
+          this.videoEl.videoWidth || 640,
+          this.videoEl.videoHeight || 360
+        );
       }
 
       // If a frame arrived while worker was busy, immediately process the latest frame

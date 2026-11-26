@@ -35,11 +35,13 @@ export class StageScreen implements ScreenComponent {
   private canvasEl: HTMLCanvasElement | null = null;
   private cachedStageWidth = 1440;
   private cachedStageHeight = 800;
+  private isMounted = false;
 
   private onKeyDownBound = this.handleKeyDown.bind(this);
   private onKeyUpBound = this.handleKeyUp.bind(this);
 
   mount(container: HTMLElement): void {
+    this.isMounted = true;
     this.element = document.createElement('div');
     this.element.className = 'screen screen-stage';
 
@@ -308,10 +310,15 @@ export class StageScreen implements ScreenComponent {
 
     try {
       const stream = cameraService.getStream() || (await cameraService.startCamera(this.videoEl));
+      if (!this.isMounted || !this.videoEl) {
+        if (!this.isMounted) cameraService.stopCamera();
+        return;
+      }
       if (this.videoEl.srcObject !== stream) {
         this.videoEl.srcObject = stream;
         await this.videoEl.play().catch(() => {});
       }
+      if (!this.isMounted || !this.videoEl) return;
 
       trackerClient.setActiveDeckQuery((handId) => gestureController.getActiveDeckForHand(handId));
       trackerClient.start(this.videoEl, (hands, vw, vh) => {
@@ -325,6 +332,14 @@ export class StageScreen implements ScreenComponent {
 
   private onHandsTracked(hands: TrackedHand[], vw: number, vh: number) {
     if (!this.canvasEl) return;
+
+    if (this.tuningPanel?.isCalibrationOpen()) {
+      this.poseChipRenderer?.clear();
+      this.handOverlay?.clear();
+      this.tuningPanel.updateFingerDebug(hands, vw, vh);
+      return;
+    }
+
     const sw = this.cachedStageWidth;
     const sh = this.cachedStageHeight;
 
@@ -339,7 +354,7 @@ export class StageScreen implements ScreenComponent {
       }
     }
 
-    this.handOverlay?.render(hands, vw, vh, sw, sh, engagedTips);
+    this.handOverlay?.render(hands, vw, vh, sw, sh, engagedTips, visuals);
     this.poseChipRenderer?.render(visuals, gestureController.getHelpProgress(), sw, sh);
 
     if (this.helpOverlay) {
@@ -613,6 +628,7 @@ export class StageScreen implements ScreenComponent {
   }
 
   unmount(): void {
+    this.isMounted = false;
     window.removeEventListener('keydown', this.onKeyDownBound);
     window.removeEventListener('keyup', this.onKeyUpBound);
     window.removeEventListener('resize', this.onResizeBound);

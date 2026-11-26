@@ -74,7 +74,7 @@ describe('Trigger Detector', () => {
     const res4 = detector.update(true, hotCueAction, t0 + 66, 0);
     expect(res4.hasFired).toBe(false);
 
-    // Clean release for > 300ms
+    // Clean release for >= 350ms
     detector.update(false, hotCueAction, t0 + 100, 0);
     detector.update(false, hotCueAction, t0 + 500, 0);
 
@@ -94,7 +94,7 @@ describe('Trigger Detector', () => {
     expect(playRes.hasFired).toBe(true);
     expect(playRes.action?.type).toBe('play_pause');
 
-    // Still holding open at t=1016 -> does not re-fire
+    // Still holding thumbs_up at t=1016 -> does not re-fire
     const playHeld = detector.update(true, playAction, t + 16, 0);
     expect(playHeld.hasFired).toBe(false);
 
@@ -108,7 +108,7 @@ describe('Trigger Detector', () => {
     expect(restartHeld.hasFired).toBe(false);
   });
 
-  it('prevents single continuous open-hand pose from firing on Deck B during crossover', () => {
+  it('prevents single continuous thumbs_up pose from firing on Deck B during crossover', () => {
     const detector = new TriggerDetector();
     let t = 1000;
     const playA = { type: 'play_pause' as const, deckId: 'A' as const };
@@ -121,19 +121,19 @@ describe('Trigger Detector', () => {
       expect(resA.action.deckId).toBe('A');
     }
 
-    // Hand stays open while moving across center to Deck B at t=1200
+    // Hand holds thumbs_up while moving across center to Deck B at t=1200
     const resCross = detector.update(true, playB, t + 200, 0);
     expect(resCross.hasFired).toBe(false);
 
-    // Hand stays open on Deck B at t=1500 (even after cooldown time)
+    // Hand holds thumbs_up on Deck B at t=1500 (even after cooldown time)
     const resBStillHeld = detector.update(true, playB, t + 500, 0);
     expect(resBStillHeld.hasFired).toBe(false);
 
-    // User closes/releases hand on Deck B for >300ms
+    // User closes/releases hand on Deck B for >= 350ms
     detector.update(false, playB, t + 550, 0);
     detector.update(false, playB, t + 900, 0);
 
-    // User shows open hand on Deck B -> now fires Deck B cleanly!
+    // User shows thumbs_up on Deck B -> now fires Deck B cleanly!
     const resBFresh = detector.update(true, playB, t + 950, 0);
     expect(resBFresh.hasFired).toBe(true);
     if (resBFresh.action && 'deckId' in resBFresh.action) {
@@ -141,17 +141,17 @@ describe('Trigger Detector', () => {
     }
   });
 
-  it('never double-triggers the same sign even if held continuously or wavering, until rest zone visit', () => {
+  it('never double-triggers thumbs_up even if held continuously or wavering, until rest zone visit', () => {
     const detector = new TriggerDetector();
     let t = 1000;
     const playA = { type: 'play_pause' as const, deckId: 'A' as const };
 
-    // Frame 1: User shows open hand -> fires play!
+    // Frame 1: User shows thumbs_up -> fires play!
     const r1 = detector.update(true, playA, t, 0);
     expect(r1.hasFired).toBe(true);
     expect(r1.isLatched).toBe(true);
 
-    // Hand remains open for 2 full seconds (2000ms): must NEVER fire again!
+    // Hand remains thumbs_up for 2 full seconds (2000ms): must NEVER fire again!
     for (let offset = 50; offset <= 2000; offset += 50) {
       const resHeld = detector.update(true, playA, t + offset, 0);
       expect(resHeld.hasFired).toBe(false);
@@ -162,7 +162,7 @@ describe('Trigger Detector', () => {
     detector.update(false, playA, t + 2100, 0);
     detector.update(false, playA, t + 2200, 0);
 
-    // Returns to open hand at t+2250 (less than restResetMs in the air):
+    // Returns to thumbs_up at t+2250 (less than restResetMs in the air):
     const resWaver = detector.update(true, playA, t + 2250, 0);
     expect(resWaver.hasFired).toBe(false);
     expect(resWaver.isLatched).toBe(true);
@@ -170,8 +170,31 @@ describe('Trigger Detector', () => {
     // Now hand enters the rest zone (user rests their hand down):
     detector.update(false, playA, t + 2300, 0, true);
 
-    // Hand raises back up with open hand at t+2400: fires cleanly!
+    // Hand raises back up with thumbs_up at t+2400: fires cleanly!
     const resAfterRest = detector.update(true, playA, t + 2400, 0, false);
     expect(resAfterRest.hasFired).toBe(true);
+  });
+
+  it('handles now === 0 timestamp cleanly when unlatching after restResetMs', () => {
+    const detector = new TriggerDetector();
+    const playA = { type: 'play_pause' as const, deckId: 'A' as const };
+
+    expect(detector.update(true, playA, 0, 0).hasFired).toBe(true);
+    // Absent starting at t = 0
+    expect(detector.update(false, playA, 0, 0).isLatched).toBe(true);
+    // At t = 350ms, restResetMs has elapsed so latch clears cleanly
+    expect(detector.update(false, playA, 350, 0).isLatched).toBe(false);
+    expect(detector.update(true, playA, 366, 0).hasFired).toBe(true);
+  });
+
+  it('evaluates 10,000 trigger updates with negligible per-frame latency', () => {
+    const detector = new TriggerDetector();
+    const action = { type: 'play_pause' as const, deckId: 'A' as const };
+    const start = performance.now();
+    for (let i = 0; i < 10000; i++) {
+      detector.update(i % 30 === 0, action, 1000 + i * 16, 0, false);
+    }
+    const elapsedMs = performance.now() - start;
+    expect(elapsedMs / 10000).toBeLessThan(0.1);
   });
 });

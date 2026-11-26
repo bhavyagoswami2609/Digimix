@@ -68,6 +68,7 @@ export interface AppState {
     releaseDistance: number;
     holdTimeMs: number;
     restZoneHeight: number;
+    postGrabGuardMs: number;
   };
   systemMessage: string | null;
 }
@@ -83,12 +84,18 @@ function loadSavedTuning() {
     grabDistance: POSE_CONFIG.PINCH_ENGAGE_DISTANCE,
     releaseDistance: POSE_CONFIG.PINCH_RELEASE_DISTANCE,
     holdTimeMs: CONTROL_CONFIG.DEFAULT_TRIGGER_HOLD_MS,
-    restZoneHeight: CONTROL_CONFIG.DEFAULT_REST_ZONE_HEIGHT
+    restZoneHeight: CONTROL_CONFIG.DEFAULT_REST_ZONE_HEIGHT,
+    postGrabGuardMs: CONTROL_CONFIG.POST_GRAB_GUARD_MS
   };
   try {
     const raw = localStorage.getItem(STORAGE_KEY_TUNING);
     if (raw) {
-      return { ...defaults, ...JSON.parse(raw) };
+      const parsed = JSON.parse(raw);
+      const merged = { ...defaults, ...parsed };
+      if (!Number.isFinite(merged.postGrabGuardMs) || merged.postGrabGuardMs < 0) {
+        merged.postGrabGuardMs = defaults.postGrabGuardMs;
+      }
+      return merged;
     }
   } catch {
     // ignore
@@ -675,7 +682,8 @@ class Store {
       grabDistance: POSE_CONFIG.PINCH_ENGAGE_DISTANCE,
       releaseDistance: POSE_CONFIG.PINCH_RELEASE_DISTANCE,
       holdTimeMs: CONTROL_CONFIG.DEFAULT_TRIGGER_HOLD_MS,
-      restZoneHeight: CONTROL_CONFIG.DEFAULT_REST_ZONE_HEIGHT
+      restZoneHeight: CONTROL_CONFIG.DEFAULT_REST_ZONE_HEIGHT,
+      postGrabGuardMs: CONTROL_CONFIG.POST_GRAB_GUARD_MS
     };
     this.state = {
       ...this.state,

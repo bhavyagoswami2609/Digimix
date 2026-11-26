@@ -745,6 +745,30 @@
   pointer-events: none;
   z-index: 6;
   will-change: transform;
+  contain: layout style;
+}
+
+.pose-param-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  background-color: var(--color-surface-2);
+  border: var(--border-hairline);
+  border-radius: var(--radius-control);
+  padding: 2px 5px;
+  color: var(--color-text);
+}
+
+.pose-chip-container.deck-a .pose-param-label,
+.pose-chip-container.deck-a .pose-chip {
+  border-color: var(--color-deck-a);
+}
+
+.pose-chip-container.deck-b .pose-param-label,
+.pose-chip-container.deck-b .pose-chip {
+  border-color: var(--color-deck-b);
 }
 
 .pose-chip {
@@ -757,6 +781,38 @@
   border-radius: var(--radius-control);
   padding: 2px 6px;
   color: var(--color-text);
+}
+
+.pose-state-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 2px 5px;
+  border-radius: var(--radius-control);
+  border: var(--border-hairline);
+  background-color: var(--color-surface-2);
+  color: var(--color-text-dim);
+}
+
+.pose-chip-container.is-grab-active .pose-state-badge {
+  color: var(--color-text);
+  border-color: var(--color-line-strong);
+}
+
+.pose-chip-container.trigger-holding .pose-state-badge,
+.pose-chip-container.trigger-fired .pose-state-badge,
+.pose-chip-container.trigger-latched .pose-state-badge {
+  color: var(--color-text);
+}
+
+.pose-chip-container.trigger-guarded .pose-state-badge {
+  color: var(--color-text-dim);
+  border-style: dashed;
+}
+
+.pose-help-ring {
+  contain: layout style;
 }
 
 .value-chip {
@@ -920,4 +976,263 @@
   line-height: 1.5;
   color: var(--color-text-dim);
   white-space: pre-wrap;
+}
+
+/* Calibration Studio Modal */
+.calibration-studio-card {
+  background-color: var(--color-surface-1);
+  border: var(--border-hairline-strong);
+  border-radius: var(--radius-panel);
+  padding: var(--space-24);
+  max-width: 920px;
+  width: 94%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+  contain: layout style paint;
+  overscroll-behavior: contain;
+}
+
+.calibration-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: var(--border-hairline);
+  padding-bottom: var(--space-12);
+}
+
+.calibration-title {
+  font-size: 16px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin: 0;
+}
+
+.calibration-step-counter {
+  font-size: 12px;
+  color: var(--color-text-dim);
+}
+
+.calibration-studio-body {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: var(--space-20);
+  align-items: stretch;
+}
+
+@media (max-width: 780px) {
+  .calibration-studio-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+.calibration-preview-pane {
+  position: relative;
+  min-height: 270px;
+  background-color: var(--color-surface-2);
+  border: var(--border-hairline);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+}
+
+.calibration-preview-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+  display: block;
+}
+
+.calibration-preview-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.calibration-preview-status {
+  position: absolute;
+  left: var(--space-8);
+  bottom: var(--space-8);
+  background-color: rgba(17, 17, 19, 0.82);
+  border: var(--border-hairline);
+  border-radius: var(--radius-control);
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--color-text);
+  pointer-events: none;
+}
+
+.calibration-coach-pane {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.calibration-step-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.calibration-pills-row {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+}
+
+.calibration-step-pill {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background-color: var(--color-surface-2);
+}
+
+.calibration-step-prompt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-8);
+  padding: var(--space-8) 0;
+}
+
+.calibration-gesture-icon {
+  font-size: 48px;
+  line-height: 1;
+  user-select: none;
+}
+
+.calibration-step-title {
+  font-size: 18px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.calibration-step-instruction {
+  font-size: 13px;
+  color: var(--color-text);
+  margin: 0;
+}
+
+.calibration-step-hint {
+  font-size: 12px;
+  color: var(--color-text-dim);
+}
+
+.calibration-progress-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.calibration-progress-track {
+  width: 100%;
+  height: 8px;
+  background-color: var(--color-surface-2);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.calibration-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--color-deck-b), var(--color-deck-a));
+  transition: width 0.08s ease-out;
+}
+
+.calibration-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--color-text-dim);
+}
+
+.calibration-telemetry-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-8);
+  background-color: var(--color-surface-2);
+  border: var(--border-hairline);
+  border-radius: var(--radius-control);
+  padding: var(--space-8) var(--space-12);
+  font-size: 11px;
+}
+
+.calibration-tel-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.calibration-tel-wide {
+  grid-column: span 2;
+}
+
+.calibration-tel-label {
+  color: var(--color-text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: 10px;
+}
+
+.calibration-tel-val {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.calibration-done-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.calibration-done-hero {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.calibration-done-emoji {
+  font-size: 40px;
+}
+
+.calibration-done-summary {
+  font-size: 13px;
+  color: var(--color-text);
+  margin: 0;
+}
+
+.calibration-done-table {
+  background-color: var(--color-surface-2);
+  border-radius: var(--radius-control);
+  padding: var(--space-12);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.calibration-done-row {
+  display: flex;
+  justify-content: space-between;
+}
+
+.calibration-done-key {
+  color: var(--color-text-dim);
+}
+
+.calibration-done-val {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.calibration-done-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-12);
 }

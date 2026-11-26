@@ -33,7 +33,7 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
     if (state.overlays.showGestures) {
       appStore.setGesturesOverlay(false);
     }
-    if (state.overlays.showTuning) {
+    if (state.overlays.showTuning && !document.getElementById('calibration-modal-overlay')) {
       appStore.setTuningPanel(false);
     }
   }

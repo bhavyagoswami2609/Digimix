@@ -1,6 +1,6 @@
 import { appStore, DeckId } from '../app/store.ts';
 import { AUDIO_CONFIG, CONTROL_CONFIG, VISION_CONFIG } from '../config.ts';
-import { DebouncedPoseDetector, DetectedPoseName } from '../vision/pose.ts';
+import { classifyInstantPose, DebouncedPoseDetector, DetectedPoseName } from '../vision/pose.ts';
 import { TrackedHand } from '../vision/tracker-client.ts';
 import { GrabController, ControlledTarget } from './grab.ts';
 import { TriggerDetector } from './triggers.ts';
@@ -16,6 +16,9 @@ export interface HandGestureVisualState {
   valueChipText: string | null;
   triggerProgress: number; // 0 to 1 for progress ring
   engagedFingertip?: number; // 8, 12, 16, 20
+  activeParameterLabel?: string;
+  triggerState?: 'idle' | 'holding' | 'fired' | 'latched' | 'guarded';
+  isGrabActive?: boolean;
 }
 
 export class GestureController {
@@ -26,6 +29,8 @@ export class GestureController {
   // Active control arbitration: controlKey -> handId
   private activeArbitrations: Map<string, number> = new Map();
   private handLastSeenTimes: Map<number, number> = new Map();
+  // Per-hand post-grab guard window (release lockout blocking transport/hotcue triggers)
+  private handPostGrabGuardUntil: Map<number, number> = new Map();
 
   // Help gesture tracking
   private helpHoldStartTime = 0;
@@ -45,6 +50,10 @@ export class GestureController {
   ): HandGestureVisualState[] {
     const state = appStore.getState();
     const tuning = state.tuning;
+    const guardMs =
+      Number.isFinite(tuning.postGrabGuardMs) && tuning.postGrabGuardMs >= 0
+        ? tuning.postGrabGuardMs
+        : CONTROL_CONFIG.POST_GRAB_GUARD_MS;
     this.visualStates = [];
 
     // Check help gesture first (both hands open, upper 60% of frame, held 1200ms)
@@ -60,8 +69,15 @@ export class GestureController {
       if (!presentHandIds.has(handId)) {
         const lastSeen = this.handLastSeenTimes.get(handId) ?? 0;
         if (now - lastSeen > VISION_CONFIG.HAND_LOST_TIMEOUT_MS) {
-          this.releaseHand(handId);
+          this.releaseHand(handId, now, guardMs);
         }
+      }
+    }
+
+    // Prune any expired guard entries
+    for (const [handId, guardUntil] of this.handPostGrabGuardUntil.entries()) {
+      if (now >= guardUntil) {
+        this.handPostGrabGuardUntil.delete(handId);
       }
     }
 
@@ -69,7 +85,7 @@ export class GestureController {
       // 1. Rest zone check:
       // "Any hand whose palm centre y is in the bottom 18 percent of the frame is ignored and releases anything it held."
       if (hand.isInRestZone) {
-        this.releaseHand(hand.id);
+        this.releaseHand(hand.id, now, guardMs);
         continue;
       }
 
@@ -114,6 +130,7 @@ export class GestureController {
         now,
         tuning.sensitivity,
         tuning.holdTimeMs,
+        guardMs,
         videoWidth,
         videoHeight,
         stageWidth,
@@ -136,30 +153,75 @@ export class GestureController {
     now: number,
     sensitivity: number,
     _holdTimeMs: number,
+    guardMs: number,
     videoWidth: number,
     videoHeight: number,
     stageWidth: number,
     stageHeight: number
   ): HandGestureVisualState | null {
     const existingGrab = grabCtrl.getActiveGrab();
+
+    // Frame-1 zero-latency promotion for point (Crossfader) and peace (Tempo)
+    let effectivePose = pose;
+    if (
+      pose === 'none' &&
+      (!existingGrab || existingGrab.target.type === 'crossfader' || existingGrab.target.control === 'tempo')
+    ) {
+      const instant = classifyInstantPose(hand.rawLandmarks, null, videoWidth, videoHeight);
+      if (instant === 'point' || instant === 'peace') {
+        effectivePose = instant;
+      }
+    }
+
     let target: ControlledTarget | null = null;
+    let poseNameLabel: string | null = null;
+    let valueChipText: string | null = null;
+    let triggerProgress = 0;
+    let engagedFingertip: number | undefined;
+    let activeParameterLabel: string | undefined;
+    let triggerState: HandGestureVisualState['triggerState'] = 'idle';
+    let isGrabActive = false;
 
     if (existingGrab) {
       // Check if current pose matches the active grab
       const isStillGrabbing =
-        (existingGrab.target.type === 'crossfader' && pose === 'point') ||
+        (existingGrab.target.type === 'crossfader' && effectivePose === 'point') ||
         (existingGrab.target.type === 'deck' && (
-          (existingGrab.target.control === 'volume' && pose === 'pinch_index') ||
-          (existingGrab.target.control === 'bass' && pose === 'pinch_middle') ||
-          (existingGrab.target.control === 'mid' && pose === 'pinch_ring') ||
-          (existingGrab.target.control === 'treble' && pose === 'pinch_pinky') ||
-          (existingGrab.target.control === 'tempo' && pose === 'peace')
+          (existingGrab.target.control === 'volume' && effectivePose === 'pinch_index') ||
+          (existingGrab.target.control === 'bass' && effectivePose === 'pinch_middle') ||
+          (existingGrab.target.control === 'mid' && effectivePose === 'pinch_ring') ||
+          (existingGrab.target.control === 'treble' && effectivePose === 'pinch_pinky') ||
+          (existingGrab.target.control === 'tempo' && effectivePose === 'peace')
         ));
       if (isStillGrabbing) {
         target = existingGrab.target;
+      } else {
+        // Release old grab cleanly (and arm post-grab guard), even if switching directly to another grab
+        const endRes = grabCtrl.endGrab(now);
+        if (endRes) {
+          this.armPostGrabGuard(hand.id, now, guardMs);
+          const oldTargetKey =
+            endRes.target.type === 'crossfader'
+              ? 'crossfader'
+              : `${endRes.target.deckId}_${endRes.target.control}`;
+          this.activeArbitrations.delete(oldTargetKey);
+          if (endRes.target.type === 'crossfader') {
+            appStore.setActiveCrossfader(false);
+          } else {
+            appStore.setActiveControl(endRes.target.deckId, null);
+          }
+
+          if (endRes.isReset) {
+            // Animate to default over 250ms
+            this.animateReset(endRes.target);
+            poseNameLabel = 'Reset';
+            activeParameterLabel = 'RESET';
+          }
+        }
+        target = this.getTargetForPose(effectivePose, hand.deckId);
       }
     } else {
-      target = this.getTargetForPose(pose, hand.deckId);
+      target = this.getTargetForPose(effectivePose, hand.deckId);
     }
 
     const deckId = target && target.type === 'deck' ? target.deckId : hand.deckId;
@@ -183,11 +245,6 @@ export class GestureController {
     const wristScreenX = mirroredWristX * rw + ox;
     const wristScreenY = wristRaw.y * rh + oy;
 
-    let poseNameLabel: string | null = null;
-    let valueChipText: string | null = null;
-    let triggerProgress = 0;
-    let engagedFingertip: number | undefined;
-
     // A. Grabbing poses (Pinch, Peace, Point)
     if (target) {
       const targetKey = target.type === 'crossfader' ? 'crossfader' : `${target.deckId}_${target.control}`;
@@ -199,7 +256,7 @@ export class GestureController {
         return null;
       }
 
-      if (!existingGrab) {
+      if (!grabCtrl.getActiveGrab()) {
         // Start new grab
         const currentU = this.getCurrentTargetU(target);
         grabCtrl.startGrab(target, currentU, hand.smoothedPalmCenter.x, hand.smoothedPalmCenter.y, now);
@@ -236,90 +293,177 @@ export class GestureController {
         valueChipText = this.formatValueChip(updateRes.target, updateRes.newU);
       }
 
-      // Set pose name label & engaged fingertip
+      isGrabActive = true;
+      triggerState = 'idle';
+      triggerProgress = 0;
+
+      // Set pose name label, parameter label & engaged fingertip
       if (target.type === 'crossfader') {
         poseNameLabel = 'Crossfader';
+        activeParameterLabel = 'XFADE';
         engagedFingertip = 8;
       } else {
         const c = target.control;
-        if (c === 'volume') { poseNameLabel = 'Volume'; engagedFingertip = 8; }
-        else if (c === 'bass') { poseNameLabel = 'Bass'; engagedFingertip = 12; }
-        else if (c === 'mid') { poseNameLabel = 'Mid'; engagedFingertip = 16; }
-        else if (c === 'treble') { poseNameLabel = 'Treble'; engagedFingertip = 20; }
-        else if (c === 'tempo') {
-          poseNameLabel = updateRes?.chipLabel === 'Matched' ? 'Matched' : 'Tempo';
+        if (c === 'volume') {
+          poseNameLabel = 'Volume';
+          activeParameterLabel = 'VOL';
+          engagedFingertip = 8;
+        } else if (c === 'bass') {
+          poseNameLabel = 'Bass';
+          activeParameterLabel = 'BASS';
           engagedFingertip = 12;
-        }
-      }
-    } else {
-      // Not a grab pose currently
-      if (grabCtrl.getActiveGrab()) {
-        const endRes = grabCtrl.endGrab(now);
-        if (endRes) {
-          const targetKey = endRes.target.type === 'crossfader' ? 'crossfader' : `${endRes.target.deckId}_${endRes.target.control}`;
-          this.activeArbitrations.delete(targetKey);
-          if (endRes.target.type === 'crossfader') {
-            appStore.setActiveCrossfader(false);
-          } else {
-            appStore.setActiveControl(endRes.target.deckId, null);
-          }
-
-          if (endRes.isReset) {
-            // Animate to default over 250ms
-            this.animateReset(endRes.target);
-            poseNameLabel = 'Reset';
-          }
+        } else if (c === 'mid') {
+          poseNameLabel = 'Mid';
+          activeParameterLabel = 'MID';
+          engagedFingertip = 16;
+        } else if (c === 'treble') {
+          poseNameLabel = 'Treble';
+          activeParameterLabel = 'TREBLE';
+          engagedFingertip = 20;
+        } else if (c === 'tempo') {
+          poseNameLabel = updateRes?.chipLabel === 'Matched' ? 'Matched' : 'Tempo';
+          activeParameterLabel = 'TEMPO';
+          engagedFingertip = 12;
         }
       }
     }
 
     // B. Triggers: Multi-stage Transport Controls (Play, Pause, Restart, Cue) and Hot Cues
     const isPlaying = appStore.getState().decks[deckId].isPlaying;
+    const guardUntil = this.handPostGrabGuardUntil.get(hand.id);
+    if (guardUntil !== undefined && now >= guardUntil) {
+      this.handPostGrabGuardUntil.delete(hand.id);
+    }
+    const isGuarded = !target && guardUntil !== undefined && now < guardUntil;
 
-    if (!isPlaying && pose === 'rotate_left') {
+    if (!target && !isPlaying && effectivePose === 'rotate_left') {
       // While paused, rotating hand to the left restarts track from 0:00 and plays
-      poseNameLabel = 'Restart';
-      const trRes = trigger.update(true, { type: 'restart', deckId }, now, 0, hand.isInRestZone);
-      triggerProgress = trRes.progress;
-      if (trRes.hasFired) {
-        audioEngine.restartTrack(deckId);
-        appStore.restartTrack(deckId);
+      activeParameterLabel = 'RESTART';
+      isGrabActive = false;
+      if (isGuarded) {
+        trigger.update(false, { type: 'restart', deckId }, now, 0, hand.isInRestZone);
+        poseNameLabel = 'Guarded';
+        triggerProgress = 0;
+        triggerState = 'guarded';
+      } else {
+        poseNameLabel = 'Restart';
+        const trRes = trigger.update(true, { type: 'restart', deckId }, now, 0, hand.isInRestZone);
+        triggerProgress = trRes.progress;
+        triggerState = trRes.hasFired
+          ? 'fired'
+          : trRes.isLatched
+          ? 'latched'
+          : trRes.action !== null || trRes.progress > 0
+          ? 'holding'
+          : 'idle';
+        if (trRes.hasFired) {
+          audioEngine.restartTrack(deckId);
+          appStore.restartTrack(deckId);
+        }
       }
-    } else if (!isPlaying && pose === 'rotate_right') {
+    } else if (!target && !isPlaying && effectivePose === 'rotate_right') {
       // While paused, rotating hand to the right jumps track to hot cue point while remaining paused
-      poseNameLabel = 'Cue';
-      const trRes = trigger.update(true, { type: 'cue_paused', deckId }, now, 0, hand.isInRestZone);
-      triggerProgress = trRes.progress;
-      if (trRes.hasFired) {
-        audioEngine.jumpHotCuePaused(deckId);
-        appStore.jumpHotCuePaused(deckId);
+      activeParameterLabel = 'CUE';
+      isGrabActive = false;
+      if (isGuarded) {
+        trigger.update(false, { type: 'cue_paused', deckId }, now, 0, hand.isInRestZone);
+        poseNameLabel = 'Guarded';
+        triggerProgress = 0;
+        triggerState = 'guarded';
+      } else {
+        poseNameLabel = 'Cue';
+        const trRes = trigger.update(true, { type: 'cue_paused', deckId }, now, 0, hand.isInRestZone);
+        triggerProgress = trRes.progress;
+        triggerState = trRes.hasFired
+          ? 'fired'
+          : trRes.isLatched
+          ? 'latched'
+          : trRes.action !== null || trRes.progress > 0
+          ? 'holding'
+          : 'idle';
+        if (trRes.hasFired) {
+          audioEngine.jumpHotCuePaused(deckId);
+          appStore.jumpHotCuePaused(deckId);
+        }
       }
-    } else if (pose === 'open' || pose === 'thumbs_up') {
-      // Open hand toggles play/pause: pauses when playing, resumes playback when paused
-      const trRes = trigger.update(true, { type: 'play_pause', deckId }, now, 0, hand.isInRestZone);
-      poseNameLabel = trRes.isLatched && !trRes.hasFired
-        ? (isPlaying ? 'Playing' : 'Paused')
-        : (isPlaying ? 'Pause' : 'Play');
-      triggerProgress = trRes.progress;
-      if (trRes.hasFired) {
-        appStore.setTransportPlaying(deckId, !isPlaying);
+    } else if (!target && effectivePose === 'thumbs_up') {
+      // Thumbs up toggles play/pause at 0 ms hold delay (open palm never triggers play/pause)
+      activeParameterLabel = 'PLAY/PAUSE';
+      isGrabActive = false;
+      if (isGuarded) {
+        trigger.update(false, { type: 'play_pause', deckId }, now, 0, hand.isInRestZone);
+        poseNameLabel = 'Guarded';
+        triggerProgress = 0;
+        triggerState = 'guarded';
+      } else {
+        const trRes = trigger.update(true, { type: 'play_pause', deckId }, now, 0, hand.isInRestZone);
+        poseNameLabel = trRes.isLatched && !trRes.hasFired
+          ? (isPlaying ? 'Playing' : 'Paused')
+          : (isPlaying ? 'Pause' : 'Play');
+        triggerProgress = trRes.progress;
+        triggerState = trRes.hasFired
+          ? 'fired'
+          : trRes.isLatched
+          ? 'latched'
+          : trRes.action !== null || trRes.progress > 0
+          ? 'holding'
+          : 'idle';
+        if (trRes.hasFired) {
+          appStore.setTransportPlaying(deckId, !isPlaying);
+        }
       }
-    } else if (pose === 'spiderman_inward') {
-      const lagSec = audioEngine.getSystemLagSec();
-      const lagMs = Math.round(lagSec * 1000);
-      const trRes = trigger.update(true, { type: 'set_hotcue', deckId }, now, 0, hand.isInRestZone);
-      poseNameLabel = trRes.isLatched && !trRes.hasFired ? 'Cue Set' : `Set Cue (-${lagMs}ms)`;
-      triggerProgress = trRes.progress;
-      if (trRes.hasFired) {
-        audioEngine.setHotCue(deckId, lagSec);
-        appStore.setHotCue(deckId, lagSec);
+    } else if (!target && effectivePose === 'spiderman_inward') {
+      activeParameterLabel = 'HOT CUE';
+      isGrabActive = false;
+      if (isGuarded) {
+        trigger.update(false, { type: 'set_hotcue', deckId }, now, 0, hand.isInRestZone);
+        poseNameLabel = 'Guarded';
+        triggerProgress = 0;
+        triggerState = 'guarded';
+      } else {
+        const lagSec = audioEngine.getSystemLagSec();
+        const lagMs = Math.round(lagSec * 1000);
+        const trRes = trigger.update(true, { type: 'set_hotcue', deckId }, now, 0, hand.isInRestZone);
+        poseNameLabel = trRes.isLatched && !trRes.hasFired ? 'Cue Set' : `Set Cue (-${lagMs}ms)`;
+        triggerProgress = trRes.progress;
+        triggerState = trRes.hasFired
+          ? 'fired'
+          : trRes.isLatched
+          ? 'latched'
+          : trRes.action !== null || trRes.progress > 0
+          ? 'holding'
+          : 'idle';
+        if (trRes.hasFired) {
+          const hotCuePos = audioEngine.setHotCue(deckId, lagSec);
+          appStore.setHotCue(deckId, lagSec);
+          if (hotCuePos === null) {
+            const deckState = appStore.getState().decks[deckId];
+            appStore.setHotCuePosition(deckId, Math.max(0, deckState.currentPositionSec - lagSec));
+          }
+        }
       }
-    } else if (pose === 'spiderman_outward') {
-      const trRes = trigger.update(true, { type: 'jump_hotcue', deckId }, now, 0, hand.isInRestZone);
-      poseNameLabel = trRes.isLatched && !trRes.hasFired ? 'Cue Jumped' : 'Hot Cue';
-      triggerProgress = trRes.progress;
-      if (trRes.hasFired) {
-        appStore.jumpHotCue(deckId);
+    } else if (!target && effectivePose === 'spiderman_outward') {
+      activeParameterLabel = 'HOT CUE';
+      isGrabActive = false;
+      if (isGuarded) {
+        trigger.update(false, { type: 'jump_hotcue', deckId }, now, 0, hand.isInRestZone);
+        poseNameLabel = 'Guarded';
+        triggerProgress = 0;
+        triggerState = 'guarded';
+      } else {
+        const trRes = trigger.update(true, { type: 'jump_hotcue', deckId }, now, 0, hand.isInRestZone);
+        poseNameLabel = trRes.isLatched && !trRes.hasFired ? 'Cue Jumped' : 'Hot Cue';
+        triggerProgress = trRes.progress;
+        triggerState = trRes.hasFired
+          ? 'fired'
+          : trRes.isLatched
+          ? 'latched'
+          : trRes.action !== null || trRes.progress > 0
+          ? 'holding'
+          : 'idle';
+        if (trRes.hasFired) {
+          appStore.jumpHotCue(deckId);
+        }
       }
     } else {
       // No trigger pose active
@@ -338,7 +482,10 @@ export class GestureController {
       poseName: poseNameLabel,
       valueChipText,
       triggerProgress,
-      engagedFingertip
+      engagedFingertip,
+      activeParameterLabel,
+      triggerState,
+      isGrabActive
     };
   }
 
@@ -386,6 +533,15 @@ export class GestureController {
 
     const startTime = performance.now();
     const duration = CONTROL_CONFIG.RESET_ANIMATION_MS; // 250ms
+
+    if (typeof requestAnimationFrame !== 'function') {
+      if (target.type === 'crossfader') {
+        appStore.setCrossfader(targetU);
+      } else {
+        appStore.setDeckControl(target.deckId, target.control, targetU);
+      }
+      return;
+    }
 
     const anim = (t: number) => {
       const elapsed = t - startTime;
@@ -446,7 +602,15 @@ export class GestureController {
     }
   }
 
-  private releaseHand(handId: number) {
+  private armPostGrabGuard(handId: number, now: number, guardMs: number) {
+    if (guardMs > 0) {
+      this.handPostGrabGuardUntil.set(handId, now + guardMs);
+    } else {
+      this.handPostGrabGuardUntil.delete(handId);
+    }
+  }
+
+  private releaseHand(handId: number, now: number, guardMs: number) {
     this.handLastSeenTimes.delete(handId);
     this.handDetectors.delete(handId);
     this.handTriggers.delete(handId);
@@ -454,6 +618,7 @@ export class GestureController {
     if (grab) {
       const active = grab.getActiveGrab();
       if (active) {
+        this.armPostGrabGuard(handId, now, guardMs);
         const targetKey = active.target.type === 'crossfader' ? 'crossfader' : `${active.target.deckId}_${active.target.control}`;
         this.activeArbitrations.delete(targetKey);
         if (active.target.type === 'crossfader') {
@@ -463,6 +628,10 @@ export class GestureController {
         }
       }
       this.handGrabs.delete(handId);
+    }
+    const existingGuard = this.handPostGrabGuardUntil.get(handId);
+    if (existingGuard !== undefined && now >= existingGuard) {
+      this.handPostGrabGuardUntil.delete(handId);
     }
   }
 
