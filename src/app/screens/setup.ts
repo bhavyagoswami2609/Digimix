@@ -90,7 +90,7 @@ export class SetupScreen implements ScreenComponent {
 
         <!-- Footer & Open Mixer button -->
         <div class="setup-footer">
-          <button class="primary" id="btn-open-mixer" disabled style="min-width: 200px; height: 38px;">Open the mixer</button>
+          <button class="primary" id="btn-open-mixer" disabled>Open the mixer</button>
           <div class="setup-missing-text" id="setup-missing-lines"></div>
         </div>
       </div>
@@ -188,7 +188,7 @@ export class SetupScreen implements ScreenComponent {
   private showFileError(deckId: DeckId) {
     const content = this.element?.querySelector(`#track-content-${deckId.toLowerCase()}`);
     if (content) {
-      content.innerHTML = `<span class="camera-status-msg" style="color: var(--color-record);">This file could not be read. Try an MP3, WAV or M4A.</span>`;
+      content.innerHTML = `<span class="track-error-msg">Could not read file — try MP3, WAV or M4A.</span>`;
     }
   }
 
@@ -245,10 +245,10 @@ export class SetupScreen implements ScreenComponent {
       if (this.lastCamActionsKey !== actionsKey) {
         this.lastCamActionsKey = actionsKey;
         camActions.innerHTML = `
-          <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
-            <span class="mono" style="font-size: 13px; color: var(--color-text-dim);">Camera on.</span>
-            <button id="btn-setup-calibrate" style="padding: 4px 10px; font-size: 12px;">
-              ${profile.isCalibrated ? '✓ Calibrated' : 'Calibrate Hand Ratios'}
+          <div class="camera-on-row">
+            <span class="camera-on-label">Camera on.</span>
+            <button id="btn-setup-calibrate" class="camera-calibrate-btn">
+              ${profile.isCalibrated ? '✓ Recalibrate' : 'Calibrate gestures'}
             </button>
           </div>
         `;

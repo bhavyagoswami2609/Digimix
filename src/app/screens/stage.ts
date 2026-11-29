@@ -66,15 +66,15 @@ export class StageScreen implements ScreenComponent {
       <header class="stage-header">
         <div class="wordmark">${APP_NAME}</div>
         <div class="stage-header-actions">
-          <div class="recording-indicator" id="rec-indicator" style="display: none;">
+          <div class="recording-indicator" id="rec-indicator" hidden>
             <span class="rec-dot"></span>
             <span class="rec-timer mono" id="rec-timer">00:00</span>
           </div>
           <button id="btn-header-mute">Mute</button>
           <button id="btn-header-rec">Rec</button>
-          <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--color-text-dim); cursor: pointer; user-select: none;" title="Can add lag on slower machines.">
-            <input type="checkbox" id="chk-include-video" style="accent-color: var(--color-text);">
-            <span>Include video</span>
+          <label class="header-checkbox-label" title="Can add lag on slower machines.">
+            <input type="checkbox" id="chk-include-video" class="header-checkbox">
+            <span>Video</span>
           </label>
           <button id="btn-header-tuning">Tuning</button>
           <button id="btn-header-help">Help</button>
@@ -82,7 +82,7 @@ export class StageScreen implements ScreenComponent {
       </header>
 
       <!-- System Message Toast -->
-      <div id="stage-system-message" style="display: none; position: absolute; top: 56px; left: 50%; transform: translateX(-50%); background: var(--color-surface-1); border: var(--border-hairline-strong); border-radius: var(--radius-control); padding: 8px 16px; font-size: 13px; color: var(--color-text); z-index: 50;"></div>
+      <div id="stage-system-message" class="stage-toast" hidden></div>
 
       <!-- Viewport area with camera & UI overlay -->
       <main class="stage-viewport" id="stage-viewport">
@@ -435,9 +435,9 @@ export class StageScreen implements ScreenComponent {
     modal.style.justifyContent = 'center';
 
     modal.innerHTML = `
-      <div style="background-color: var(--color-surface-1); border: var(--border-hairline-strong); border-radius: var(--radius-panel); padding: var(--space-24); display: flex; flex-direction: column; gap: var(--space-16); min-width: 320px; text-align: center;">
-        <h3 style="font-size: 15px; font-weight: 500;">Mix recorded.</h3>
-        <div style="display: flex; justify-content: center; gap: var(--space-12);">
+      <div class="mix-recorded-card">
+        <h3 class="mix-recorded-title">Mix recorded.</h3>
+        <div class="mix-recorded-actions">
           <button class="primary" id="btn-modal-save">Save</button>
           <button id="btn-modal-discard">Discard</button>
         </div>
@@ -556,9 +556,9 @@ export class StageScreen implements ScreenComponent {
     if (sysMsgEl) {
       if (state.systemMessage) {
         sysMsgEl.textContent = state.systemMessage;
-        sysMsgEl.style.display = 'block';
+        sysMsgEl.hidden = false;
       } else {
-        sysMsgEl.style.display = 'none';
+        sysMsgEl.hidden = true;
       }
     }
 
@@ -571,7 +571,7 @@ export class StageScreen implements ScreenComponent {
     }
 
     if (recIndicator) {
-      recIndicator.style.display = state.recording.isRecording ? 'inline-flex' : 'none';
+      recIndicator.hidden = !state.recording.isRecording;
       if (recTimer && state.recording.isRecording) {
         const mins = Math.floor(state.recording.durationSec / 60);
         const secs = Math.floor(state.recording.durationSec % 60);
