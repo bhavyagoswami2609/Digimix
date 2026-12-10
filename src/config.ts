@@ -1,6 +1,6 @@
-// Tunable constants - single source of truth for Deckhand
+// Tunable constants - single source of truth for Digimixer
 
-export const APP_NAME = 'Deckhand';
+export const APP_NAME = 'Digimixer';
 
 export const AUDIO_CONFIG = {
   LATENCY_HINT: 'interactive' as AudioContextLatencyCategory,

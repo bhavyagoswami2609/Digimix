@@ -29,7 +29,7 @@ export function formatMixFilename(extension: string): string {
   const hour = String(d.getHours()).padStart(2, '0');
   const minute = String(d.getMinutes()).padStart(2, '0');
 
-  return `deckhand-mix-${year}${month}${day}-${hour}${minute}.${extension}`;
+  return `digimixer-mix-${year}${month}${day}-${hour}${minute}.${extension}`;
 }
 
 export class AudioMixRecorder {

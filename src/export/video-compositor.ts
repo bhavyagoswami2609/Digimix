@@ -161,7 +161,7 @@ export class VideoCompositor {
     ctx.fillRect(0, 0, w, 48);
     ctx.fillStyle = '#ECE9E4';
     ctx.font = '600 15px sans-serif';
-    ctx.fillText('Deckhand', 24, 29);
+    ctx.fillText('Digimixer', 24, 29);
 
     // Deck A overview bar (left)
     ctx.fillStyle = 'rgba(17, 17, 19, 0.85)';

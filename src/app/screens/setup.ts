@@ -47,7 +47,7 @@ export class SetupScreen implements ScreenComponent {
               <video class="camera-preview-video" id="camera-video" playsinline muted autoplay></video>
               <canvas class="camera-preview-canvas" id="camera-canvas"></canvas>
               <div class="camera-status-msg" id="camera-status-msg">
-                Deckhand needs your webcam to see your hands. Video is processed here and never uploaded.
+                Digimixer needs your webcam to see your hands. Video is processed here and never uploaded.
               </div>
             </div>
             <div class="camera-actions" id="camera-actions">
@@ -298,7 +298,7 @@ export class SetupScreen implements ScreenComponent {
       // prompt state
       camVideo.style.display = 'none';
       camStatusMsg.style.display = 'block';
-      camStatusMsg.textContent = 'Deckhand needs your webcam to see your hands. Video is processed here and never uploaded.';
+      camStatusMsg.textContent = 'Digimixer needs your webcam to see your hands. Video is processed here and never uploaded.';
       if (this.lastCamActionsKey !== actionsKey) {
         this.lastCamActionsKey = actionsKey;
         camActions.innerHTML = `<button class="primary" id="btn-allow-camera">Allow camera</button>`;
