@@ -1,5 +1,5 @@
 import { AUDIO_CONFIG } from '../config.ts';
-import { appStore, AppState } from '../app/store.ts';
+import { appStore, AppState, DeckId } from '../app/store.ts';
 import { DeckAudioNode } from './deck.ts';
 import { crossfaderEqualPower } from './curves.ts';
 import { detectBpmAndOffset } from './bpm.ts';
@@ -18,13 +18,17 @@ export class AudioEngine {
   private isMuted = false;
   private prevState: AppState | null = null;
   private timerId: number | null = null;
+  private deckLoadToken: Record<DeckId, number> = { A: 0, B: 0 };
 
   constructor() {
     // AudioContext will be initialized upon user gesture (e.g. Start button or interaction)
   }
 
-  initContext(): AudioContext {
+  initContext(): AudioContext | null {
     if (this.ctx) return this.ctx;
+    if (typeof AudioContext === 'undefined') {
+      return null;
+    }
 
     const ctx = new AudioContext({
       latencyHint: AUDIO_CONFIG.LATENCY_HINT
@@ -47,8 +51,12 @@ export class AudioEngine {
     masterGain.connect(limiter);
 
     // MediaStream tap for recording
-    this.recorderStreamNode = ctx.createMediaStreamDestination();
-    limiter.connect(this.recorderStreamNode);
+    if (typeof ctx.createMediaStreamDestination === 'function') {
+      this.recorderStreamNode = ctx.createMediaStreamDestination();
+      limiter.connect(this.recorderStreamNode);
+    } else {
+      this.recorderStreamNode = null;
+    }
 
     // Speaker gain (with mute & 300ms startup ramp)
     const speakerGain = ctx.createGain();
@@ -130,15 +138,23 @@ export class AudioEngine {
 
   async loadTrackFile(deckId: 'A' | 'B', file: File): Promise<AudioBuffer> {
     const ctx = this.initContext();
+    if (!ctx) {
+      throw new Error('AudioContext is not available.');
+    }
+    const token = ++this.deckLoadToken[deckId];
     if (ctx.state === 'suspended') {
       await ctx.resume();
     }
 
     const arrayBuffer = await file.arrayBuffer();
     const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+    if (token !== this.deckLoadToken[deckId]) {
+      return audioBuffer;
+    }
 
     const deckNode = deckId === 'A' ? this.deckA : this.deckB;
     if (deckNode) {
+      deckNode.setLoop(false);
       deckNode.setBuffer(audioBuffer);
     }
 
@@ -152,13 +168,71 @@ export class AudioEngine {
     appStore.setBpmAnalysisState(deckId, true);
     detectBpmAndOffset(audioBuffer)
       .then((res) => {
+        if (token !== this.deckLoadToken[deckId]) return;
         appStore.setDeckBpm(deckId, res.baseBpm, res.firstBeatOffsetSec);
       })
       .catch(() => {
+        if (token !== this.deckLoadToken[deckId]) return;
         appStore.setDeckBpm(deckId, null, 0);
       });
 
     return audioBuffer;
+  }
+
+  loadPreparedBuffer(
+    deckId: DeckId,
+    opts: {
+      name: string;
+      buffer: AudioBuffer;
+      baseBpm: number;
+      firstBeatOffsetSec?: number;
+      loop?: boolean;
+    }
+  ): void {
+    this.initContext();
+    this.deckLoadToken[deckId]++;
+
+    appStore.setTransportPlaying(deckId, false);
+    appStore.setNudge(deckId, 'slower', false);
+    appStore.setNudge(deckId, 'faster', false);
+
+    const deckNode = deckId === 'A' ? this.deckA : this.deckB;
+    if (deckNode) {
+      deckNode.setLoop(opts.loop ?? false);
+      deckNode.setBuffer(opts.buffer);
+    }
+
+    appStore.setHotCuePosition(deckId, null);
+    appStore.setDeckFile(deckId, {
+      name: opts.name,
+      durationSec: opts.buffer.duration,
+      buffer: opts.buffer
+    });
+    appStore.setDeckBpm(deckId, opts.baseBpm, opts.firstBeatOffsetSec ?? 0);
+  }
+
+  clearDeck(deckId: DeckId): void {
+    this.deckLoadToken[deckId]++;
+
+    appStore.setTransportPlaying(deckId, false);
+    appStore.setNudge(deckId, 'slower', false);
+    appStore.setNudge(deckId, 'faster', false);
+    appStore.setHotCuePosition(deckId, null);
+
+    const deckNode = deckId === 'A' ? this.deckA : this.deckB;
+    if (deckNode) {
+      deckNode.setLoop(false);
+      deckNode.setBuffer(null);
+    }
+
+    appStore.setDeckFile(deckId, null);
+    appStore.setDeckBpm(deckId, null, 0);
+    appStore.setBpmAnalysisState(deckId, false, false);
+    appStore.setDeckPosition(deckId, 0);
+  }
+
+  cancelPendingLoad(deckId: DeckId): void {
+    this.deckLoadToken[deckId]++;
   }
 
   // --- Hearing Safety Startup Ramp & Mute ---
@@ -178,7 +252,7 @@ export class AudioEngine {
     }
   }
 
-  private setMuted(muted: boolean) {
+  setMuted(muted: boolean) {
     this.isMuted = muted;
     if (!this.ctx || !this.speakerGainNode) return;
     if (!this.hasPlayedFirstTime) return; // will ramp upon first play
@@ -192,11 +266,34 @@ export class AudioEngine {
     );
   }
 
+  applyMixerState(state: AppState): void {
+    this.setMuted(state.isMuted);
+    const { gainA, gainB } = crossfaderEqualPower(state.crossfader);
+    this.deckA?.setCrossfaderGain(gainA);
+    this.deckB?.setCrossfaderGain(gainB);
+
+    for (const id of ['A', 'B'] as const) {
+      const node = id === 'A' ? this.deckA : this.deckB;
+      const deck = state.decks[id];
+      if (!node) continue;
+      node.setVolumeU(deck.volume);
+      node.setBassU(deck.bass);
+      node.setMidU(deck.mid);
+      node.setTrebleU(deck.treble);
+      node.setTempoU(deck.tempo);
+      node.setNudge('slower', deck.isNudgingSlower);
+      node.setNudge('faster', deck.isNudgingFaster);
+    }
+
+    this.prevState = state;
+  }
+
   // --- Position & Match Readout Update Loop ---
 
   private lastPositionUpdateTime = 0;
   private startPositionTimer() {
     if (this.timerId !== null) return;
+    if (typeof requestAnimationFrame === 'undefined') return;
 
     const loop = (t: number) => {
       if (this.deckA && this.deckB) {
@@ -338,9 +435,19 @@ export class AudioEngine {
 
   destroy() {
     if (this.timerId !== null) {
-      cancelAnimationFrame(this.timerId);
+      if (typeof cancelAnimationFrame !== 'undefined') {
+        cancelAnimationFrame(this.timerId);
+      }
       this.timerId = null;
     }
+    this.deckA?.setBuffer(null);
+    this.deckB?.setBuffer(null);
+    this.deckA = null;
+    this.deckB = null;
+    this.recorderStreamNode = null;
+    this.speakerGainNode = null;
+    this.prevState = null;
+    this.hasPlayedFirstTime = false;
     if (this.ctx) {
       this.ctx.close().catch(() => {});
       this.ctx = null;

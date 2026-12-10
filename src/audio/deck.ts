@@ -28,6 +28,7 @@ export class DeckAudioNode {
   private baseRate = 1.0; // playback rate from tempo curve without nudge
   private cuePoint = 0; // cue point track seconds
   private hotCuePoint: number | null = null;
+  private loop = false;
   private isNudgingSlower = false;
   private isNudgingFaster = false;
 
@@ -85,6 +86,7 @@ export class DeckAudioNode {
 
   setBuffer(buffer: AudioBuffer | null, targetBuckets = 800) {
     this.stopInternal();
+    this.isPlaying = false;
     this.buffer = buffer;
     this.offset = 0;
     this.cuePoint = 0;
@@ -97,6 +99,28 @@ export class DeckAudioNode {
     }
   }
 
+  setLoop(enabled: boolean): void {
+    if (this.isPlaying && this.buffer && this.loop !== enabled) {
+      this.offset = this.getCurrentPosition();
+      this.startTime = this.ctx.currentTime;
+    }
+    this.loop = enabled;
+    if (this.sourceNode) {
+      this.sourceNode.loop = enabled;
+      if (enabled && this.buffer && this.buffer.duration > 0) {
+        this.sourceNode.loopStart = 0;
+        this.sourceNode.loopEnd = this.buffer.duration;
+      } else {
+        this.sourceNode.loopStart = 0;
+        this.sourceNode.loopEnd = 0;
+      }
+    }
+  }
+
+  getLoop(): boolean {
+    return this.loop;
+  }
+
   getBuffer(): AudioBuffer | null {
     return this.buffer;
   }
@@ -105,11 +129,24 @@ export class DeckAudioNode {
     return this.peaks;
   }
 
+  private normalizePosition(positionSec: number): number {
+    if (!this.buffer || this.buffer.duration <= 0) return 0;
+    if (this.loop) {
+      const dur = this.buffer.duration;
+      return ((positionSec % dur) + dur) % dur;
+    }
+    return Math.max(0, Math.min(this.buffer.duration, positionSec));
+  }
+
   getCurrentPosition(): number {
     if (!this.buffer) return 0;
     if (!this.isPlaying) return this.offset;
     const now = this.ctx.currentTime;
     const pos = this.offset + (now - this.startTime) * this.rate;
+    if (this.loop) {
+      if (this.buffer.duration <= 0) return 0;
+      return ((pos % this.buffer.duration) + this.buffer.duration) % this.buffer.duration;
+    }
     if (pos >= this.buffer.duration) {
       return this.buffer.duration;
     }
@@ -135,8 +172,9 @@ export class DeckAudioNode {
 
     // "The cue point is the offset where playback last started from a stopped deck or from a seek."
     // If deck was at 0 or after cue, offset is cue point
-    const currentPos = this.offset;
-    if (currentPos >= this.buffer.duration) {
+    if (this.loop && this.buffer.duration > 0) {
+      this.offset = this.normalizePosition(this.offset);
+    } else if (this.offset >= this.buffer.duration) {
       this.offset = 0;
     }
 
@@ -160,6 +198,7 @@ export class DeckAudioNode {
   }
 
   restart() {
+    if (!this.buffer) return;
     this.stopInternal();
     this.offset = 0;
     this.cuePoint = 0;
@@ -183,11 +222,29 @@ export class DeckAudioNode {
       }
     }
 
+    if (this.loop && this.buffer && this.buffer.duration > 0) {
+      pos = this.normalizePosition(pos);
+    }
+
     this.hotCuePoint = pos;
     return pos;
   }
 
+  setHotCuePoint(posSec: number | null): void {
+    if (posSec === null) {
+      this.hotCuePoint = null;
+      return;
+    }
+    if (!Number.isFinite(posSec)) return;
+    if (this.buffer) {
+      this.hotCuePoint = this.normalizePosition(posSec);
+    } else {
+      this.hotCuePoint = Math.max(0, posSec);
+    }
+  }
+
   jumpToHotCue() {
+    if (!this.buffer) return;
     if (this.hotCuePoint === null) {
       this.setHotCue();
     }
@@ -211,7 +268,7 @@ export class DeckAudioNode {
 
   seek(positionSec: number) {
     if (!this.buffer) return;
-    const clamped = Math.max(0, Math.min(this.buffer.duration, positionSec));
+    const clamped = this.normalizePosition(positionSec);
     this.offset = clamped;
     this.cuePoint = clamped; // "or from a seek"
 
@@ -224,17 +281,23 @@ export class DeckAudioNode {
   private startSourceAt(trackTimeSec: number) {
     if (!this.buffer) return;
 
+    const normalizedStart = this.normalizePosition(trackTimeSec);
     const source = this.ctx.createBufferSource();
     source.buffer = this.buffer;
+    source.loop = this.loop;
+    if (this.loop && this.buffer.duration > 0) {
+      source.loopStart = 0;
+      source.loopEnd = this.buffer.duration;
+    }
     // "The one exception is playbackRate, which must never be ramped: set it directly"
     source.playbackRate.value = this.rate;
     source.connect(this.trimGainNode);
 
     this.startTime = this.ctx.currentTime;
-    this.offset = trackTimeSec;
+    this.offset = normalizedStart;
 
     source.onended = () => {
-      if (this.sourceNode === source) {
+      if (this.sourceNode === source && !this.loop) {
         // Track naturally finished
         const currentPos = this.getCurrentPosition();
         if (this.buffer && currentPos >= this.buffer.duration - 0.05) {
@@ -248,7 +311,7 @@ export class DeckAudioNode {
       }
     };
 
-    source.start(0, trackTimeSec);
+    source.start(0, normalizedStart);
     this.sourceNode = source;
   }
 
@@ -339,7 +402,12 @@ export class DeckAudioNode {
       // store it as the new offset, set startTime to the current context time,
       // then set playbackRate.value directly with no ramp."
       const now = this.ctx.currentTime;
-      this.offset = this.offset + (now - this.startTime) * this.rate;
+      let newOffset = this.offset + (now - this.startTime) * this.rate;
+      if (this.loop && this.buffer && this.buffer.duration > 0) {
+        const dur = this.buffer.duration;
+        newOffset = ((newOffset % dur) + dur) % dur;
+      }
+      this.offset = newOffset;
       this.startTime = now;
       this.rate = targetRate;
       this.sourceNode.playbackRate.value = targetRate;
@@ -360,10 +428,10 @@ export class DeckAudioNode {
 
   jumpToPositionSmooth(newTrackTimeSec: number) {
     if (!this.buffer) return;
-    const clamped = Math.max(0, Math.min(this.buffer.duration, newTrackTimeSec));
+    const target = this.normalizePosition(newTrackTimeSec);
 
     if (!this.isPlaying) {
-      this.offset = clamped;
+      this.offset = target;
       return;
     }
 
@@ -377,8 +445,14 @@ export class DeckAudioNode {
     this.jumpGainNode.gain.linearRampToValueAtTime(0, now + rampSec);
 
     setTimeout(() => {
+      if (!this.buffer || !this.isPlaying) {
+        const t = this.ctx.currentTime;
+        this.jumpGainNode.gain.cancelScheduledValues(t);
+        this.jumpGainNode.gain.setValueAtTime(1.0, t);
+        return;
+      }
       this.stopInternal();
-      this.startSourceAt(clamped);
+      this.startSourceAt(target);
 
       const resumeTime = this.ctx.currentTime;
       this.jumpGainNode.gain.cancelScheduledValues(resumeTime);

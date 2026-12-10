@@ -37,8 +37,10 @@ function getHighlightedTipsForStep(stepId: CalibrationStepId): Set<number> {
 export class CalibrationModal {
   private element: HTMLElement | null = null;
   private onCompleteCallback: ((profile: HandCalibrationProfile) => void) | null = null;
+  private onStartTutorialCallback: ((profile: HandCalibrationProfile) => void) | null = null;
   private isOpen = false;
   private finishButtonText = 'Done';
+  private showTutorialOffer = false;
   private mediaStream: MediaStream | null = null;
 
   // Persistent DOM element refs (built once in show(), never wiped via innerHTML)
@@ -72,6 +74,7 @@ export class CalibrationModal {
   private doneSpOutEl: HTMLElement | null = null;
   private donePinchEl: HTMLElement | null = null;
   private finishBtnEl: HTMLButtonElement | null = null;
+  private startTutorialBtnEl: HTMLButtonElement | null = null;
   private resetBtnEl: HTMLButtonElement | null = null;
 
   // Render caches & zero-alloc scratch buffers
@@ -102,6 +105,15 @@ export class CalibrationModal {
     if (this.finishBtnEl) {
       this.finishBtnEl.textContent = text;
     }
+  }
+
+  setShowTutorialOffer(show: boolean): void {
+    this.showTutorialOffer = show;
+    this.syncDoneActionButtons();
+  }
+
+  setOnStartTutorial(cb: ((profile: HandCalibrationProfile) => void) | null): void {
+    this.onStartTutorialCallback = cb;
   }
 
   attachMediaStream(stream: MediaStream | null): void {
@@ -199,6 +211,7 @@ export class CalibrationModal {
     this.doneSpOutEl = null;
     this.donePinchEl = null;
     this.finishBtnEl = null;
+    this.startTutorialBtnEl = null;
     this.resetBtnEl = null;
     this.lastRenderedStepId = null;
   }
@@ -334,8 +347,9 @@ export class CalibrationModal {
               </div>
 
               <div class="calibration-done-actions">
-                <button id="btn-calibration-reset" type="button" style="padding: 6px 14px;">Reset Defaults</button>
-                <button class="primary" id="btn-calibration-finish" type="button" style="padding: 6px 20px;"></button>
+                <button id="btn-calibration-reset" class="calibration-btn-reset" type="button">Reset Defaults</button>
+                <button id="btn-calibration-finish" class="calibration-btn-finish" type="button"></button>
+                <button id="btn-calibration-start-tutorial" class="primary calibration-btn-tutorial" type="button" hidden>Start Tutorial</button>
               </div>
             </div>
           </div>
@@ -374,9 +388,8 @@ export class CalibrationModal {
     this.donePinchEl = this.element.querySelector('#cal-done-pinch');
     this.resetBtnEl = this.element.querySelector('#btn-calibration-reset') as HTMLButtonElement | null;
     this.finishBtnEl = this.element.querySelector('#btn-calibration-finish') as HTMLButtonElement | null;
-    if (this.finishBtnEl) {
-      this.finishBtnEl.textContent = this.finishButtonText;
-    }
+    this.startTutorialBtnEl = this.element.querySelector('#btn-calibration-start-tutorial') as HTMLButtonElement | null;
+    this.syncDoneActionButtons();
   }
 
   private syncStepUi(): void {
@@ -403,6 +416,16 @@ export class CalibrationModal {
           : i === stepIdx
           ? 'var(--color-text)'
           : 'var(--color-surface-2)';
+    }
+  }
+
+  private syncDoneActionButtons(): void {
+    if (this.finishBtnEl) {
+      this.finishBtnEl.textContent = this.finishButtonText;
+      this.finishBtnEl.classList.toggle('primary', !this.showTutorialOffer);
+    }
+    if (this.startTutorialBtnEl) {
+      this.startTutorialBtnEl.hidden = !this.showTutorialOffer;
     }
   }
 
@@ -620,6 +643,13 @@ export class CalibrationModal {
     this.finishBtnEl?.addEventListener('click', () => {
       if (this.onCompleteCallback) {
         this.onCompleteCallback(getActiveCalibrationProfile());
+      }
+      this.hide();
+    });
+
+    this.startTutorialBtnEl?.addEventListener('click', () => {
+      if (this.onStartTutorialCallback) {
+        this.onStartTutorialCallback(getActiveCalibrationProfile());
       }
       this.hide();
     });

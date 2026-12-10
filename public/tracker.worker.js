@@ -17,9 +17,9 @@ async function initLandmarker() {
       },
       runningMode: 'VIDEO',
       numHands: 2,
-      minHandDetectionConfidence: 0.55,
-      minHandPresenceConfidence: 0.55,
-      minTrackingConfidence: 0.55
+      minHandDetectionConfidence: 0.72,
+      minHandPresenceConfidence: 0.70,
+      minTrackingConfidence: 0.65
     };
 
     try {
@@ -53,9 +53,14 @@ self.onmessage = (e) => {
     const result = landmarker.detectForVideo(bitmap, Math.round(timestamp));
     bitmap.close();
 
+    const handednessScores = (result.handedness || []).map((cats) =>
+      cats && cats[0] && typeof cats[0].score === 'number' ? cats[0].score : 0
+    );
+
     postMessage({
       type: 'result',
       landmarks: result.landmarks, // Array of hands, each with 21 normalized landmarks
+      handednessScores,
       timestamp,
       captureTime
     });
@@ -64,6 +69,7 @@ self.onmessage = (e) => {
     postMessage({
       type: 'result',
       landmarks: [],
+      handednessScores: [],
       timestamp,
       captureTime
     });

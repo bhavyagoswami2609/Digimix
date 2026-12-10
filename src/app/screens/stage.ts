@@ -9,6 +9,8 @@ import { HandOverlayRenderer } from '../../ui/hand-overlay.ts';
 import { PoseChipRenderer } from '../../ui/pose-chip.ts';
 import { HelpGesturesOverlay } from '../help-overlay.ts';
 import { TuningPanel } from '../tuning-panel.ts';
+import { TutorialOverlay } from '../../ui/tutorial-overlay.ts';
+import { tutorialController } from '../tutorial.ts';
 import { trackerClient, TrackedHand } from '../../vision/tracker-client.ts';
 import { gestureController } from '../../gesture/controller.ts';
 import { cameraService } from '../../vision/camera.ts';
@@ -31,6 +33,7 @@ export class StageScreen implements ScreenComponent {
   private poseChipRenderer: PoseChipRenderer | null = null;
   private helpOverlay: HelpGesturesOverlay | null = null;
   private tuningPanel: TuningPanel | null = null;
+  private tutorialOverlay: TutorialOverlay | null = null;
   private videoEl: HTMLVideoElement | null = null;
   private canvasEl: HTMLCanvasElement | null = null;
   private cachedStageWidth = 1440;
@@ -287,6 +290,12 @@ export class StageScreen implements ScreenComponent {
     const matchEl = this.element.querySelector('#match-readout') as HTMLElement;
     this.matchReadout = new MatchReadoutUI(matchEl);
 
+    const viewport = this.element.querySelector('#stage-viewport') as HTMLElement | null;
+    if (viewport) {
+      this.tutorialOverlay = new TutorialOverlay();
+      this.tutorialOverlay.mount(viewport);
+    }
+
     this.initVisionPipeline();
   }
 
@@ -345,6 +354,7 @@ export class StageScreen implements ScreenComponent {
 
     const now = performance.now();
     const visuals = gestureController.processFrame(hands, now, vw, vh, sw, sh);
+    tutorialController.onStageFrame(visuals, appStore.getState());
 
     // Build engaged fingertips map
     const engagedTips: { [handId: number]: number } = {};
@@ -620,6 +630,9 @@ export class StageScreen implements ScreenComponent {
     // Update Crossfader
     if (this.crossfaderBar) this.crossfaderBar.update(state.crossfader);
 
+    // Update Tutorial Coach Card
+    this.tutorialOverlay?.update(state.tutorial, tutorialController.getCurrentStep());
+
     // Footer metrics
     const statusEl = this.element.querySelector('#stage-footer-status');
     if (statusEl) {
@@ -637,6 +650,13 @@ export class StageScreen implements ScreenComponent {
     trackerClient.setActiveDeckQuery(() => null);
     cameraService.stopCamera();
 
+    if (appStore.getState().tutorial.isActive) {
+      tutorialController.exit();
+    }
+    if (this.tutorialOverlay) {
+      this.tutorialOverlay.unmount();
+      this.tutorialOverlay = null;
+    }
     if (this.helpOverlay) {
       this.helpOverlay.unmount();
       this.helpOverlay = null;

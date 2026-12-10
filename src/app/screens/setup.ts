@@ -1,4 +1,5 @@
 import { appStore, DeckId } from '../store.ts';
+import { tutorialController } from '../tutorial.ts';
 import { ScreenComponent } from '../router.ts';
 import { AUDIO_CONFIG } from '../../config.ts';
 import { audioEngine } from '../../audio/engine.ts';
@@ -393,7 +394,17 @@ export class SetupScreen implements ScreenComponent {
       });
     }
 
-    this.calibrationModal.setFinishButtonText(leadsToStage ? 'Open Mixer' : 'Done');
+    this.calibrationModal.setFinishButtonText(leadsToStage ? 'Skip to Mixer' : 'Done');
+    this.calibrationModal.setShowTutorialOffer(leadsToStage);
+    this.calibrationModal.setOnStartTutorial(
+      leadsToStage
+        ? () => {
+            this.updateView();
+            appStore.setScreen('stage');
+            void tutorialController.start();
+          }
+        : null
+    );
     this.calibrationModal.attachMediaStream(cameraService.getStream());
 
     // Start tracker on setup camera video if not already tracking

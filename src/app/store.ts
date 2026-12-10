@@ -3,6 +3,29 @@ import { AUDIO_CONFIG, CONTROL_CONFIG, POSE_CONFIG, VISION_CONFIG } from '../con
 export type ScreenId = 'landing' | 'guide' | 'setup' | 'stage';
 export type DeckId = 'A' | 'B';
 export type DeckControl = 'volume' | 'bass' | 'mid' | 'treble' | 'tempo';
+export type TutorialCompletionReason = 'completed' | 'exited' | null;
+
+export interface TutorialState {
+  isActive: boolean;
+  stepIndex: number;
+  totalSteps: number;
+  isComplete: boolean;
+  completionReason: TutorialCompletionReason;
+}
+
+export interface DeckSnapshotInput {
+  file: DeckState['file'];
+  baseBpm: number | null;
+  firstBeatOffsetSec: number;
+  bpmDetectionFailed: boolean;
+  hotCueSec: number | null;
+  currentPositionSec: number;
+  volume: number;
+  bass: number;
+  mid: number;
+  treble: number;
+  tempo: number;
+}
 
 export interface DeckState {
   volume: number; // u in [0, 1]
@@ -70,6 +93,7 @@ export interface AppState {
     restZoneHeight: number;
     postGrabGuardMs: number;
   };
+  tutorial: TutorialState;
   systemMessage: string | null;
 }
 
@@ -157,6 +181,13 @@ export const initialState: AppState = {
     showTuning: false
   },
   tuning: loadSavedTuning(),
+  tutorial: {
+    isActive: false,
+    stepIndex: 0,
+    totalSteps: 14,
+    isComplete: false,
+    completionReason: null
+  },
   systemMessage: null
 };
 
@@ -701,6 +732,124 @@ class Store {
     this.state = {
       ...this.state,
       systemMessage: msg
+    };
+    this.notify();
+  }
+
+  // --- Tutorial & Snapshot Restoration ---
+  setTutorialState(partial: Partial<TutorialState>): void {
+    const prev = this.state.tutorial;
+    const totalSteps = partial.totalSteps !== undefined ? Math.max(0, partial.totalSteps) : prev.totalSteps;
+    const rawStepIndex = partial.stepIndex !== undefined ? partial.stepIndex : prev.stepIndex;
+    const maxIndex = Math.max(0, totalSteps - 1);
+    const stepIndex = Math.max(0, Math.min(maxIndex, rawStepIndex));
+
+    const next: TutorialState = {
+      isActive: partial.isActive !== undefined ? partial.isActive : prev.isActive,
+      stepIndex,
+      totalSteps,
+      isComplete: partial.isComplete !== undefined ? partial.isComplete : prev.isComplete,
+      completionReason:
+        partial.completionReason !== undefined ? partial.completionReason : prev.completionReason
+    };
+
+    if (
+      next.isActive === prev.isActive &&
+      next.stepIndex === prev.stepIndex &&
+      next.totalSteps === prev.totalSteps &&
+      next.isComplete === prev.isComplete &&
+      next.completionReason === prev.completionReason
+    ) {
+      return;
+    }
+
+    this.state = {
+      ...this.state,
+      tutorial: next
+    };
+    this.notify();
+  }
+
+  resetTutorialState(): void {
+    this.setTutorialState({
+      isActive: false,
+      stepIndex: 0,
+      totalSteps: 14,
+      isComplete: false,
+      completionReason: null
+    });
+  }
+
+  startTutorial(totalSteps = 14): void {
+    this.setTutorialState({
+      isActive: true,
+      stepIndex: 0,
+      totalSteps,
+      isComplete: false,
+      completionReason: null
+    });
+  }
+
+  advanceTutorialStep(): void {
+    const tut = this.state.tutorial;
+    if (!tut.isActive) return;
+    if (tut.stepIndex + 1 >= tut.totalSteps) {
+      this.completeTutorial();
+      return;
+    }
+    this.setTutorialState({
+      stepIndex: tut.stepIndex + 1
+    });
+  }
+
+  completeTutorial(): void {
+    const finalIndex = Math.max(0, this.state.tutorial.totalSteps - 1);
+    this.setTutorialState({
+      isActive: false,
+      stepIndex: finalIndex,
+      isComplete: true,
+      completionReason: 'completed'
+    });
+  }
+
+  exitTutorial(): void {
+    this.setTutorialState({
+      isActive: false,
+      isComplete: false,
+      completionReason: 'exited'
+    });
+  }
+
+  restoreDeckSnapshot(deckId: DeckId, snapshot: DeckSnapshotInput): void {
+    const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+    const prevDeck = this.state.decks[deckId];
+    this.state = {
+      ...this.state,
+      decks: {
+        ...this.state.decks,
+        [deckId]: {
+          ...prevDeck,
+          file: snapshot.file ? { ...snapshot.file } : null,
+          baseBpm: snapshot.baseBpm,
+          firstBeatOffsetSec: snapshot.firstBeatOffsetSec,
+          bpmDetectionFailed: snapshot.bpmDetectionFailed,
+          hotCueSec: snapshot.hotCueSec,
+          currentPositionSec: snapshot.currentPositionSec,
+          volume: clamp01(snapshot.volume),
+          bass: clamp01(snapshot.bass),
+          mid: clamp01(snapshot.mid),
+          treble: clamp01(snapshot.treble),
+          tempo: clamp01(snapshot.tempo),
+          isPlaying: false,
+          isCueing: false,
+          hotCueAction: null,
+          hotCueLatencySec: undefined,
+          activeControl: null,
+          isNudgingSlower: false,
+          isNudgingFaster: false,
+          isAnalyzingBpm: false
+        }
+      }
     };
     this.notify();
   }

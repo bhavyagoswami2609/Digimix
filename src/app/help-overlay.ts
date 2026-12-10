@@ -1,4 +1,5 @@
 import { appStore } from './store.ts';
+import { tutorialController } from './tutorial.ts';
 import { HandGestureVisualStateCompat } from '../ui/pose-chip.ts';
 
 const PARAM_TO_GESTURE: Record<string, string> = {
@@ -54,7 +55,10 @@ export class HelpGesturesOverlay {
       <div class="gestures-overlay-panel">
         <div class="overlay-header">
           <h2 class="overlay-title">Gestures</h2>
-          <button id="btn-overlay-close">Close</button>
+          <div class="overlay-header-actions">
+            <button id="btn-overlay-tutorial" type="button">Try Tutorial</button>
+            <button id="btn-overlay-close" type="button">Close</button>
+          </div>
         </div>
 
         <table class="gestures-table" id="gestures-table">
@@ -171,6 +175,11 @@ export class HelpGesturesOverlay {
 
   private attachEvents() {
     if (!this.element) return;
+    this.element.querySelector('#btn-overlay-tutorial')?.addEventListener('click', () => {
+      appStore.setGesturesOverlay(false);
+      void tutorialController.start();
+    });
+
     this.element.querySelector('#btn-overlay-close')?.addEventListener('click', () => {
       appStore.setGesturesOverlay(false);
     });

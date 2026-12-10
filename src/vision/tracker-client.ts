@@ -1,5 +1,6 @@
 import { appStore, DeckId } from '../app/store.ts';
 import { VISION_CONFIG } from '../config.ts';
+import { isPlausibleHand } from './hand-validator.ts';
 import { assignDeck, calculatePalmCenter, NormalizedLandmark } from './landmarks.ts';
 import { OneEuroPoint2D } from './one-euro.ts';
 
@@ -31,6 +32,7 @@ export class TrackerClient {
 
   private activeVisibleHands: TrackedHand[] = [];
   private persistentHands: Map<number, TrackedHand> = new Map();
+  private pendingCandidates: Array<{ palmCenter: { x: number; y: number }; frames: number; lastSeenTime: number }> = [];
   private onTrackCallback: TrackingCallback | null = null;
   private activeDeckQuery: ActiveDeckQuery | null = null;
 
@@ -77,6 +79,7 @@ export class TrackerClient {
     this.onTrackCallback = null;
     this.activeVisibleHands = [];
     this.persistentHands.clear();
+    this.pendingCandidates = [];
   }
 
   private scheduleNextFrame(token: number) {
@@ -178,7 +181,8 @@ export class TrackerClient {
 
       // Process hands
       const rawHandsLandmarks: NormalizedLandmark[][] = data.landmarks || [];
-      const visibleHands = this.updateTrackedHands(rawHandsLandmarks, now);
+      const handednessScores: number[] = Array.isArray(data.handednessScores) ? data.handednessScores : [];
+      const visibleHands = this.updateTrackedHands(rawHandsLandmarks, now, handednessScores);
 
       if (this.onTrackCallback && this.videoEl) {
         this.onTrackCallback(
@@ -207,23 +211,58 @@ export class TrackerClient {
     this.activeDeckQuery = fn;
   }
 
-  private updateTrackedHands(rawHandsLandmarks: NormalizedLandmark[][], now: number): TrackedHand[] {
+  /**
+   * Processes a frame of raw MediaPipe hand detections through validation,
+   * bipartite tracking, and One Euro smoothing. Exposed for unit testing.
+   */
+  processDetections(
+    rawHandsLandmarks: NormalizedLandmark[][],
+    now: number,
+    handednessScores: number[] = []
+  ): TrackedHand[] {
+    return this.updateTrackedHands(rawHandsLandmarks, now, handednessScores);
+  }
+
+  private updateTrackedHands(
+    rawHandsLandmarks: NormalizedLandmark[][],
+    now: number,
+    handednessScores: number[] = []
+  ): TrackedHand[] {
     const tuning = appStore.getState().tuning;
     const restZoneThresholdY = 1.0 - tuning.restZoneHeight;
     const MAX_MATCH_DIST = 0.28;
+    const PENDING_TIMEOUT_MS = 150;
+    const PENDING_MATCH_DIST = 0.18;
 
-    // 1. Remove expired hands from persistent storage (> 250 ms)
+    // 1. Remove expired hands from persistent storage (> 250 ms) and stale pending candidates
     for (const [id, hand] of this.persistentHands.entries()) {
       if (now - hand.lastSeenTime > VISION_CONFIG.HAND_LOST_TIMEOUT_MS) {
         this.persistentHands.delete(id);
       }
     }
+    this.pendingCandidates = this.pendingCandidates.filter(
+      (c) => now - c.lastSeenTime <= PENDING_TIMEOUT_MS
+    );
 
-    // 2. Prepare candidate new detections
-    const unmatchedNew = rawHandsLandmarks.map((lms) => ({
-      landmarks: lms,
-      palmCenter: calculatePalmCenter(lms)
-    }));
+    // 2. Pre-filter anatomically implausible / low-confidence detections (e.g. face/nose false positives)
+    const unmatchedNew: Array<{
+      landmarks: NormalizedLandmark[];
+      palmCenter: { x: number; y: number };
+      handednessScore?: number;
+    }> = [];
+
+    for (let i = 0; i < rawHandsLandmarks.length; i++) {
+      const lms = rawHandsLandmarks[i];
+      const score = i < handednessScores.length ? handednessScores[i] : undefined;
+      if (!isPlausibleHand(lms, { handednessScore: score, isTracked: true })) {
+        continue;
+      }
+      unmatchedNew.push({
+        landmarks: lms,
+        palmCenter: calculatePalmCenter(lms),
+        handednessScore: score
+      });
+    }
 
     const availablePersistent = Array.from(this.persistentHands.values());
     const matchedPairs: Array<{ newHand: (typeof unmatchedNew)[0]; existing: TrackedHand | null }> = [];
@@ -316,7 +355,41 @@ export class TrackerClient {
         this.persistentHands.set(existing.id, existing);
         matchedThisFrame.push(existing);
       } else {
-        // New hand
+        // Brand-new hand: enforce stricter new-hand handedness threshold
+        if (!isPlausibleHand(newHand.landmarks, { handednessScore: newHand.handednessScore, isTracked: false })) {
+          continue;
+        }
+
+        // Borderline confidence new detections must persist for NEW_HAND_CONFIRM_FRAMES
+        // before admission so 1-frame face/nose blips never enter persistentHands.
+        const cfg = VISION_CONFIG.HAND_VALIDATION;
+        const needsConfirmation =
+          typeof newHand.handednessScore === 'number' &&
+          newHand.handednessScore < cfg.HIGH_CONFIDENCE_INSTANT;
+
+        if (needsConfirmation) {
+          const matchIdx = this.pendingCandidates.findIndex(
+            (c) => Math.hypot(c.palmCenter.x - newHand.palmCenter.x, c.palmCenter.y - newHand.palmCenter.y) <= PENDING_MATCH_DIST
+          );
+          if (matchIdx === -1) {
+            this.pendingCandidates.push({
+              palmCenter: newHand.palmCenter,
+              frames: 1,
+              lastSeenTime: now
+            });
+            continue;
+          }
+          const candidate = this.pendingCandidates[matchIdx];
+          candidate.palmCenter = newHand.palmCenter;
+          candidate.frames += 1;
+          candidate.lastSeenTime = now;
+          if (candidate.frames < cfg.NEW_HAND_CONFIRM_FRAMES) {
+            continue;
+          }
+          this.pendingCandidates.splice(matchIdx, 1);
+        }
+
+        // New hand admitted
         const filter = new OneEuroPoint2D(tuning.smoothing, tuning.responsiveness);
         const smoothed = filter.filter(newHand.palmCenter.x, newHand.palmCenter.y, now / 1000);
         const isInRestZone = smoothed.y >= restZoneThresholdY;
