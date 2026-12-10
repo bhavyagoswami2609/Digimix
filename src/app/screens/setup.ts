@@ -18,6 +18,7 @@ export class SetupScreen implements ScreenComponent {
   private isMounted = false;
   private lastCamActionsKey = '';
   private calibrationLeadsToStage = false;
+  private calibratedThisSession = false;
 
   mount(container: HTMLElement): void {
     this.isMounted = true;
@@ -328,22 +329,21 @@ export class SetupScreen implements ScreenComponent {
       btnOpenMixer.disabled = false;
 
       if (state.camera.permission === 'granted') {
-        if (!profile.isCalibrated) {
-          btnOpenMixer.textContent = 'Calibrate & Open Mixer';
-          btnOpenMixer.style.minWidth = '240px';
+        if (!this.calibratedThisSession) {
+          btnOpenMixer.textContent = 'Calibrate & Continue';
           missingLines.textContent = '';
           const note = document.createElement('span');
-          note.style.color = 'var(--color-deck-b)';
-          note.style.fontSize = '13px';
-          note.textContent = 'Next: 30-sec hand sweep to lock in your ratios before mixing';
+          note.className = 'setup-missing-text';
+          note.textContent = profile.isCalibrated
+            ? 'Next: confirm hand signs, then tutorial (saved ratios loaded)'
+            : 'Next: configure each hand sign, then tutorial';
           missingLines.appendChild(note);
         } else {
           btnOpenMixer.textContent = 'Open the mixer';
           missingLines.textContent = '';
           const note = document.createElement('span');
-          note.style.color = 'var(--color-text-dim)';
-          note.style.fontSize = '12px';
-          note.textContent = 'Hand ratios calibrated ✓';
+          note.className = 'setup-missing-text';
+          note.textContent = 'Hand signs calibrated';
           missingLines.appendChild(note);
         }
       } else {
@@ -364,15 +364,15 @@ export class SetupScreen implements ScreenComponent {
 
   private handleStartMixer() {
     const state = appStore.getState();
-    const profile = getActiveCalibrationProfile();
 
-    // If using camera and not yet calibrated, make calibration the required next step!
-    if (state.camera.permission === 'granted' && !profile.isCalibrated) {
-      this.startCalibrationFlow(true); // leads directly to stage upon finish
+    // Always walk through hand-sign configuration once per session when camera is granted,
+    // which then offers Start Tutorial (with Exit/Skip) or Skip to Mixer.
+    if (state.camera.permission === 'granted' && !this.calibratedThisSession) {
+      this.startCalibrationFlow(true);
       return;
     }
 
-    // Otherwise (mouse-only or already calibrated), proceed directly to stage
+    // Otherwise (mouse-only or already calibrated this session), proceed directly to stage
     appStore.setScreen('stage');
   }
 
@@ -387,6 +387,7 @@ export class SetupScreen implements ScreenComponent {
 
     if (!this.calibrationModal) {
       this.calibrationModal = new CalibrationModal(() => {
+        this.calibratedThisSession = true;
         this.updateView();
         if (this.calibrationLeadsToStage) {
           appStore.setScreen('stage');
@@ -399,6 +400,7 @@ export class SetupScreen implements ScreenComponent {
     this.calibrationModal.setOnStartTutorial(
       leadsToStage
         ? () => {
+            this.calibratedThisSession = true;
             this.updateView();
             appStore.setScreen('stage');
             void tutorialController.start();
