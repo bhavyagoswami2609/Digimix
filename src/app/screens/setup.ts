@@ -90,9 +90,9 @@ export class SetupScreen implements ScreenComponent {
           </div>
         </div>
 
-        <!-- Footer & Open Mixer button -->
+        <!-- Footer & Calibrate / Continue button -->
         <div class="setup-footer">
-          <button class="primary" id="btn-open-mixer" disabled>Open the mixer</button>
+          <button class="primary" id="btn-open-mixer" disabled>Calibrate & Continue</button>
           <div class="setup-missing-text" id="setup-missing-lines"></div>
         </div>
       </div>
@@ -352,7 +352,8 @@ export class SetupScreen implements ScreenComponent {
       }
     } else {
       btnOpenMixer.disabled = true;
-      btnOpenMixer.textContent = 'Open the mixer';
+      btnOpenMixer.textContent =
+        state.camera.permission === 'mouse-only' ? 'Open the mixer' : 'Calibrate & Continue';
       missingLines.textContent = '';
       for (const m of missing) {
         const line = document.createElement('div');

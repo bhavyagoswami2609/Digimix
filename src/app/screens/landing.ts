@@ -31,13 +31,7 @@ export class LandingScreen implements ScreenComponent {
     const btnHow = this.element.querySelector('#btn-landing-how') as HTMLButtonElement;
 
     btnStart.addEventListener('click', () => {
-      const state = appStore.getState();
-      if (state.guideSeen) {
-        appStore.setScreen('setup');
-      } else {
-        appStore.setGuideStep(0);
-        appStore.setScreen('guide');
-      }
+      appStore.setScreen('setup');
     });
 
     btnHow.addEventListener('click', () => {
