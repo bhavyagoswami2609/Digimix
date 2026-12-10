@@ -64,7 +64,8 @@ export class GrabController {
     now: number,
     sensitivity = 1.0,
     otherDeckDisplayedBpm: number | null = null,
-    thisDeckBaseBpm: number | null = null
+    thisDeckBaseBpm: number | null = null,
+    isDualTempo = false
   ): GrabUpdateResult | null {
     if (!this.activeGrab) return null;
     const grab = this.activeGrab;
@@ -129,25 +130,30 @@ export class GrabController {
     ) {
       const p = (calculatedU - 0.5) * 32;
       const thisDispBpm = thisDeckBaseBpm * (1 + p / 100);
+      const matchP = (otherDeckDisplayedBpm / thisDeckBaseBpm - 1) * 100;
+      const matchU = Math.max(0, Math.min(1, matchP / 32 + 0.5));
+      const snapBpmWindow = isDualTempo
+        ? CONTROL_CONFIG.TEMPO_DUAL_SNAP_BPM_DIFF
+        : CONTROL_CONFIG.TEMPO_SNAP_BPM_DIFF;
+      const exitDistance = isDualTempo
+        ? CONTROL_CONFIG.TEMPO_DUAL_SNAP_EXIT_DISTANCE
+        : CONTROL_CONFIG.TEMPO_SNAP_EXIT_DISTANCE;
 
       if (grab.isTempoMatchedSnapped) {
-        // Hold until hand moved more than 0.02 from snap point
+        // Gentle magnetic resistance while aligned; pushing past exitDistance breaks free smoothly
         const moveFromSnap = Math.abs(palmY - grab.tempoSnapAnchorY);
-        if (moveFromSnap > CONTROL_CONFIG.TEMPO_SNAP_EXIT_DISTANCE) {
+        if (moveFromSnap > exitDistance) {
           grab.isTempoMatchedSnapped = false;
         } else {
-          // Keep snapped to match
           chipLabel = 'Matched';
-          const matchP = (otherDeckDisplayedBpm / thisDeckBaseBpm - 1) * 100;
-          calculatedU = Math.max(0, Math.min(1, matchP / 32 + 0.5));
+          calculatedU = matchU;
         }
       } else {
-        if (Math.abs(thisDispBpm - otherDeckDisplayedBpm) <= CONTROL_CONFIG.TEMPO_SNAP_BPM_DIFF) {
+        if (Math.abs(thisDispBpm - otherDeckDisplayedBpm) <= snapBpmWindow) {
           grab.isTempoMatchedSnapped = true;
           grab.tempoSnapAnchorY = palmY;
           chipLabel = 'Matched';
-          const matchP = (otherDeckDisplayedBpm / thisDeckBaseBpm - 1) * 100;
-          calculatedU = Math.max(0, Math.min(1, matchP / 32 + 0.5));
+          calculatedU = matchU;
         }
       }
     }

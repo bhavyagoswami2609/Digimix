@@ -202,8 +202,7 @@ export class DeckAudioNode {
     this.stopInternal();
     this.offset = 0;
     this.cuePoint = 0;
-    this.startSourceAt(0);
-    this.isPlaying = true;
+    this.isPlaying = false;
   }
 
   setHotCue(latencyOffsetSec = 0, baseBpm: number | null = null, firstBeatOffsetSec = 0): number {

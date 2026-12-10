@@ -78,7 +78,7 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
     id: 'restart',
     title: 'Restart',
     gesture: 'Open hand tilted left ≥ 55° (paused)',
-    instruction: 'While paused, tilt an open hand left ≥ 55° to restart from 0:00 and play.',
+    instruction: 'While paused, tilt an open hand left ≥ 55° to return to 0:00 and stay paused.',
     hint: 'Requires a paused deck.'
   },
   {
@@ -617,11 +617,11 @@ export class TutorialController {
         }
         const aRestarted =
           this.step4BaselinePos.A > 0 &&
-          state.decks.A.isPlaying &&
+          !state.decks.A.isPlaying &&
           state.decks.A.currentPositionSec === 0;
         const bRestarted =
           this.step4BaselinePos.B > 0 &&
-          state.decks.B.isPlaying &&
+          !state.decks.B.isPlaying &&
           state.decks.B.currentPositionSec === 0;
         return aRestarted || bRestarted;
       }

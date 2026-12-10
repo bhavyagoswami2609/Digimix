@@ -303,7 +303,7 @@ class Store {
         [deckId]: {
           ...deck,
           currentPositionSec: 0,
-          isPlaying: true
+          isPlaying: false
         }
       }
     };

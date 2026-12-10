@@ -118,7 +118,7 @@ export class HelpGesturesOverlay {
             <tr data-gesture="Restart">
               <td>Restart</td>
               <td>Deliberate open-hand tilt left (≥ 55°, while paused)</td>
-              <td>Restarts from 0:00 and plays</td>
+              <td>Returns to 0:00 and stays paused</td>
             </tr>
             <tr data-gesture="Cue_Paused">
               <td>Cue (paused)</td>

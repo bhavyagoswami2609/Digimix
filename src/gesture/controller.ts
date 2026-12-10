@@ -268,18 +268,28 @@ export class GestureController {
         }
       }
 
-      // Update grab
+      // Update grab using the OTHER deck's live displayed BPM (baseBpm * playbackRate), not static baseBpm
       const otherDeckId = deckId === 'A' ? 'B' : 'A';
       const otherState = appStore.getState().decks[otherDeckId];
       const thisState = appStore.getState().decks[deckId];
+      const otherDisplayedBpm =
+        otherState.baseBpm !== null && otherState.baseBpm > 0
+          ? otherState.baseBpm * tempoCurve(otherState.tempo).playbackRate
+          : null;
+      const isDualTempo =
+        target.type === 'deck' &&
+        target.control === 'tempo' &&
+        this.activeArbitrations.has('A_tempo') &&
+        this.activeArbitrations.has('B_tempo');
 
       const updateRes = grabCtrl.updateGrab(
         hand.smoothedPalmCenter.x,
         hand.smoothedPalmCenter.y,
         now,
         sensitivity,
-        otherState.baseBpm,
-        thisState.baseBpm
+        otherDisplayedBpm,
+        thisState.baseBpm,
+        isDualTempo
       );
 
       if (updateRes && updateRes.hasValueChange) {
@@ -337,7 +347,7 @@ export class GestureController {
     const isGuarded = !target && guardUntil !== undefined && now < guardUntil;
 
     if (!target && !isPlaying && effectivePose === 'rotate_left') {
-      // While paused, rotating hand to the left restarts track from 0:00 and plays
+      // While paused, rotating hand to the left returns track to 0:00 and stays stationary (paused)
       activeParameterLabel = 'RESTART';
       isGrabActive = false;
       if (isGuarded) {

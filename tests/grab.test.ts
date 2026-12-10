@@ -69,6 +69,43 @@ describe('Grab Controller', () => {
     expect(end2?.isReset).toBe(true);
   });
 
+  it('snaps tempo to match with gentle resistance, then breaks free smoothly when pushed past exit distance', () => {
+    const controller = new GrabController();
+    const t0 = 1000;
+    // Deck B base 120 BPM, target Deck A displayed 124 BPM (+3.333% -> u = 0.5 + 3.333/32 = 0.604167)
+    controller.startGrab({ type: 'deck', deckId: 'B', control: 'tempo' }, 0.5, 0.75, 0.6, t0);
+
+    // Move up so calculated u enters snap window around 0.604 (deltaY = 0.145 -> u = 0.60357 -> 123.97 BPM)
+    const snapRes = controller.updateGrab(0.75, 0.6 - 0.145, t0 + 16, 1.0, 124, 120, false);
+    expect(snapRes?.chipLabel).toBe('Matched');
+    const snappedU = snapRes!.newU;
+
+    // Slight movement (+0.03) stays within gentle resistance (0.045)
+    const heldRes = controller.updateGrab(0.75, 0.6 - 0.145 - 0.03, t0 + 32, 1.0, 124, 120, false);
+    expect(heldRes?.chipLabel).toBe('Matched');
+    expect(heldRes?.newU).toBeCloseTo(snappedU, 5);
+
+    // Push past exit distance (> 0.045) -> breaks free and continues increasing
+    const breakRes = controller.updateGrab(0.75, 0.6 - 0.145 - 0.055, t0 + 48, 1.0, 124, 120, false);
+    expect(breakRes?.chipLabel).toBeNull();
+    expect(breakRes!.newU).toBeGreaterThan(snappedU);
+
+    // Continuing upward after break increases tempo smoothly
+    const nextRes = controller.updateGrab(0.75, 0.6 - 0.145 - 0.08, t0 + 64, 1.0, 124, 120, false);
+    expect(nextRes!.newU).toBeGreaterThan(snappedU);
+  });
+
+  it('uses wider snap window when both hands adjust tempo simultaneously (isDualTempo)', () => {
+    const controller = new GrabController();
+    const t0 = 1000;
+    controller.startGrab({ type: 'deck', deckId: 'B', control: 'tempo' }, 0.5, 0.75, 0.6, t0);
+
+    // 123.5 BPM vs 124 BPM (diff 0.50 BPM): within dual-hand window (0.65 BPM)
+    // p = (123.5/120 - 1)*100 = 2.9167%, u = 0.5 + 2.9167/32 = 0.59115 -> deltaY = 0.09115 * 1.4 = 0.1276
+    const dualSnap = controller.updateGrab(0.75, 0.6 - 0.1276, t0 + 16, 1.0, 124, 120, true);
+    expect(dualSnap?.chipLabel).toBe('Matched');
+  });
+
   it('evaluates 10,000 GrabController start/update/end cycles with minimal latency', () => {
     const controller = new GrabController();
     const start = performance.now();

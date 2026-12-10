@@ -236,7 +236,7 @@ describe('Autonomous Two-Hand Simultaneous Mixing', () => {
     expect(appStore.getState().decks.A.currentPositionSec).toBe(42);
   });
 
-  it('while paused, rotates hand towards the left to restart song from the beginning and play', () => {
+  it('while paused, rotates hand towards the left to return track to 0:00 and stay paused', () => {
     appStore.setDeckPosition('A', 45);
     appStore.setTransportPlaying('A', false);
 
@@ -245,7 +245,7 @@ describe('Autonomous Two-Hand Simultaneous Mixing', () => {
 
     const state = appStore.getState();
     expect(state.decks.A.currentPositionSec).toBe(0);
-    expect(state.decks.A.isPlaying).toBe(true);
+    expect(state.decks.A.isPlaying).toBe(false);
     expect(visuals[0].activeParameterLabel).toBe('RESTART');
     expect(visuals[0].triggerState).toBe('fired');
   });
@@ -444,7 +444,7 @@ describe('Autonomous Two-Hand Simultaneous Mixing', () => {
 
     const state = appStore.getState();
     expect(state.decks.B.currentPositionSec).toBe(0);
-    expect(state.decks.B.isPlaying).toBe(true);
+    expect(state.decks.B.isPlaying).toBe(false);
     expect(state.decks.A.currentPositionSec).toBe(25);
     expect(state.decks.A.isPlaying).toBe(false);
   });
