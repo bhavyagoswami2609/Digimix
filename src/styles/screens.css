@@ -147,10 +147,7 @@
   display: flex;
   justify-content: center;
   align-items: center;
-  padding: var(--s-6);
-  background-color: var(--color-surface-1);
-  border: var(--border);
-  border-radius: var(--radius-lg);
+  padding: var(--s-4);
   min-height: 400px;
 }
 
@@ -185,18 +182,15 @@
 
 .setup-panels {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--s-5);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--s-8);
 }
 
 .setup-panel {
-  background-color: var(--color-surface-1);
-  border: var(--border);
-  border-radius: var(--radius-lg);
-  padding: var(--s-6);
   display: flex;
   flex-direction: column;
-  gap: var(--s-5);
+  gap: var(--s-4);
+  min-width: 0;
 }
 
 .setup-panel-title {
@@ -204,6 +198,8 @@
   font-weight: 500;
   color: var(--color-text-dim);
   letter-spacing: 0.01em;
+  padding-bottom: var(--s-2);
+  border-bottom: var(--border);
 }
 
 .camera-preview-box {
@@ -479,20 +475,22 @@
 
 .deck-band {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--s-3);
-  height: 280px;
+  height: 276px;
+  width: 100%;
 }
 
 .deck-panel {
-  background-color: rgba(16, 16, 16, 0.92);
+  min-width: 0;
+  overflow: hidden;
+  background-color: var(--color-surface-1);
   border: var(--border);
-  border-radius: var(--radius-lg);
-  padding: var(--s-4);
+  border-radius: var(--radius-sm);
+  padding: var(--s-3) var(--s-4);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  backdrop-filter: blur(0px); /* intentionally off — no glassmorphism */
 }
 
 .deck-panel-top {
@@ -531,8 +529,8 @@
 .deck-overview-canvas {
   width: 100%;
   height: 68px;
-  background-color: var(--color-surface-2);
-  border-radius: var(--radius-sm);
+  background-color: var(--color-bg);
+  border-top: var(--border);
   cursor: pointer;
   display: block;
 }
@@ -540,8 +538,9 @@
 .deck-beatview-canvas {
   width: 100%;
   height: 52px;
-  background-color: var(--color-surface-2);
-  border-radius: var(--radius-sm);
+  background-color: var(--color-bg);
+  border-top: var(--border);
+  border-bottom: var(--border);
   display: block;
 }
 
@@ -582,7 +581,14 @@
 .deck-controls-row {
   display: flex;
   align-items: center;
-  gap: var(--s-2);
+  gap: var(--s-1);
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.deck-controls-row button {
+  padding: 5px 8px;
+  font-size: var(--text-xs);
 }
 
 .btn-play-a { border-color: var(--color-deck-a); }
@@ -609,9 +615,9 @@
 
 .control-readout {
   width: 220px;
-  background-color: rgba(16, 16, 16, 0.94);
+  background-color: var(--color-surface-1);
   border: var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-sm);
   padding: var(--s-1) 0;
   pointer-events: auto;
 }
@@ -697,9 +703,9 @@
   display: flex;
   flex-direction: column;
   gap: var(--s-2);
-  background-color: rgba(16, 16, 16, 0.94);
+  background-color: var(--color-surface-1);
   border: var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-sm);
   padding: var(--s-3) var(--s-4);
   z-index: 15;
 }
@@ -1020,10 +1026,8 @@
 }
 
 .finger-debug-view {
-  background-color: var(--color-surface-2);
-  border: var(--border);
-  border-radius: var(--radius-sm);
-  padding: var(--s-3);
+  border-top: var(--border);
+  padding: var(--s-3) 0 0;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   line-height: 1.6;
@@ -1235,10 +1239,8 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--s-2);
-  background-color: var(--color-surface-2);
-  border: var(--border);
-  border-radius: var(--radius-sm);
-  padding: var(--s-2) var(--s-3);
+  border-top: var(--border);
+  padding: var(--s-3) 0 0;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
 }
@@ -1289,12 +1291,12 @@
 }
 
 .calibration-done-table {
-  background-color: var(--color-surface-2);
-  border-radius: var(--radius-sm);
-  padding: var(--s-3);
+  border-top: var(--border);
+  border-bottom: var(--border);
+  padding: var(--s-3) 0;
   display: flex;
   flex-direction: column;
-  gap: var(--s-1);
+  gap: var(--s-2);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
 }
