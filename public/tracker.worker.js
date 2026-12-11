@@ -45,6 +45,13 @@ self.onmessage = (e) => {
     if (data && data.bitmap) {
       data.bitmap.close();
     }
+    postMessage({
+      type: 'result',
+      landmarks: [],
+      handednessScores: [],
+      timestamp: data?.timestamp ?? 0,
+      captureTime: data?.captureTime ?? 0
+    });
     return;
   }
 

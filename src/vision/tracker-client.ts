@@ -25,7 +25,9 @@ export class TrackerClient {
   private worker: Worker | null = null;
   private videoEl: HTMLVideoElement | null = null;
   private isRunning = false;
+  private isWorkerReady = false;
   private isWorkerBusy = false;
+  private workerBusySince = 0;
   private hasPendingFrame = false;
   private loopToken = 0;
   private nextHandId = 1;
@@ -70,10 +72,15 @@ export class TrackerClient {
     this.scheduleNextFrame(this.loopToken);
   }
 
+  getIsReady(): boolean {
+    return this.isWorkerReady;
+  }
+
   stop() {
     this.loopToken++;
     this.isRunning = false;
     this.isWorkerBusy = false;
+    this.workerBusySince = 0;
     this.hasPendingFrame = false;
     this.videoEl = null;
     this.onTrackCallback = null;
@@ -111,8 +118,22 @@ export class TrackerClient {
   }
 
   private async processFrame() {
-    if (!this.isRunning || !this.videoEl || !this.worker || this.isWorkerBusy) {
+    if (!this.isRunning || !this.videoEl || !this.worker) {
       return;
+    }
+
+    if (!this.isWorkerReady) {
+      this.hasPendingFrame = true;
+      return;
+    }
+
+    if (this.isWorkerBusy) {
+      if (performance.now() - this.workerBusySince > 2500) {
+        this.isWorkerBusy = false;
+        this.workerBusySince = 0;
+      } else {
+        return;
+      }
     }
 
     if (this.videoEl.readyState < 2 || this.videoEl.videoWidth === 0) {
@@ -121,6 +142,7 @@ export class TrackerClient {
 
     const captureTime = performance.now();
     this.isWorkerBusy = true;
+    this.workerBusySince = captureTime;
 
     try {
       const vw = this.videoEl.videoWidth || 640;
@@ -152,12 +174,28 @@ export class TrackerClient {
     if (!data) return;
 
     if (data.type === 'ready') {
+      this.isWorkerReady = true;
+      this.isWorkerBusy = false;
+      this.workerBusySince = 0;
       appStore.setTrackingMetrics(0, 0, 'active');
+      if (this.isRunning && this.videoEl && this.videoEl.readyState >= 2) {
+        this.hasPendingFrame = false;
+        void this.processFrame();
+      }
+      return;
+    }
+
+    if (data.type === 'error') {
+      this.isWorkerBusy = false;
+      this.workerBusySince = 0;
+      this.hasPendingFrame = false;
+      appStore.setTrackingMetrics(0, 0, 'failed');
       return;
     }
 
     if (data.type === 'result') {
       this.isWorkerBusy = false;
+      this.workerBusySince = 0;
       if (!this.isRunning) return;
       const now = performance.now();
       const captureTime = data.captureTime;

@@ -242,6 +242,7 @@ export class SetupScreen implements ScreenComponent {
           camVideo.play().catch(() => {});
         }
         camVideo.style.display = 'block';
+        this.ensureSetupTracking();
       }
 
       if (this.lastCamActionsKey !== actionsKey) {
@@ -379,12 +380,7 @@ export class SetupScreen implements ScreenComponent {
 
   private startCalibrationFlow(leadsToStage = false) {
     this.calibrationLeadsToStage = leadsToStage;
-    const camVideo = this.element?.querySelector('#camera-video') as HTMLVideoElement | null;
-    const camCanvas = this.element?.querySelector('#camera-canvas') as HTMLCanvasElement | null;
-    if (!this.cameraHandOverlay && camCanvas) {
-      this.cameraHandOverlay = new HandOverlayRenderer(camCanvas);
-      this.cameraHandOverlay.resize(camCanvas.clientWidth || 440, camCanvas.clientHeight || 240);
-    }
+    this.ensureSetupTracking();
 
     if (!this.calibrationModal) {
       this.calibrationModal = new CalibrationModal(() => {
@@ -409,8 +405,18 @@ export class SetupScreen implements ScreenComponent {
         : null
     );
     this.calibrationModal.attachMediaStream(cameraService.getStream());
+    this.ensureSetupTracking();
+    this.calibrationModal.show();
+  }
 
-    // Start tracker on setup camera video if not already tracking
+  private ensureSetupTracking(): void {
+    const camVideo = this.element?.querySelector('#camera-video') as HTMLVideoElement | null;
+    const camCanvas = this.element?.querySelector('#camera-canvas') as HTMLCanvasElement | null;
+    if (!this.cameraHandOverlay && camCanvas) {
+      this.cameraHandOverlay = new HandOverlayRenderer(camCanvas);
+      this.cameraHandOverlay.resize(camCanvas.clientWidth || 440, camCanvas.clientHeight || 240);
+    }
+
     if (!this.isTrackingInSetup && camVideo) {
       this.isTrackingInSetup = true;
       trackerClient.start(camVideo, (hands, vw, vh) => {
@@ -429,8 +435,6 @@ export class SetupScreen implements ScreenComponent {
         }
       });
     }
-
-    this.calibrationModal.show();
   }
 
   private updateTrackBox(deckId: DeckId) {
