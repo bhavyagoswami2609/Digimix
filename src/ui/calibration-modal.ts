@@ -403,7 +403,10 @@ export class CalibrationModal {
     if (this.stepCounterEl) {
       this.stepCounterEl.textContent = `Step ${stepIdx + 1} of ${totalSteps}`;
     }
-    if (this.iconEl) this.iconEl.textContent = currentStep.icon;
+    if (this.iconEl) {
+      this.iconEl.textContent = currentStep.icon;
+      this.iconEl.hidden = !currentStep.icon;
+    }
     if (this.stepTitleEl) this.stepTitleEl.textContent = currentStep.title;
     if (this.stepInstructionEl) this.stepInstructionEl.textContent = currentStep.instruction;
     if (this.stepHintEl) this.stepHintEl.textContent = currentStep.hint;

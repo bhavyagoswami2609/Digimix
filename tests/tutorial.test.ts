@@ -334,7 +334,6 @@ describe('M2: TutorialController Lifecycle, Snapshot Preservation & 14 Interacti
       'play',
       'pause',
       'restart',
-      'cue_paused',
       'volume',
       'bass',
       'mid',
@@ -343,13 +342,14 @@ describe('M2: TutorialController Lifecycle, Snapshot Preservation & 14 Interacti
       'crossfader',
       'set_hotcue',
       'jump_hotcue',
+      'cue_paused',
       'gestures_menu'
     ];
     expect(TUTORIAL_STEPS.map((s) => s.id)).toEqual(expectedIds);
-    const step12 = TUTORIAL_STEPS[11];
-    expect(step12.id).toBe('set_hotcue');
-    expect(step12.instruction.toLowerCase()).toContain('hot cue');
-    expect(step12.instruction.toLowerCase()).toContain('bookmark');
+    const setHotCueStep = TUTORIAL_STEPS[10];
+    expect(setHotCueStep.id).toBe('set_hotcue');
+    expect(setHotCueStep.instruction.toLowerCase()).toContain('hot cue');
+    expect(setHotCueStep.instruction.toLowerCase()).toContain('bookmark');
   });
 
   it('start(), replay preservation, and exit() restore user tracks cleanly across 0, 1, and 2 tracks', async () => {
@@ -620,29 +620,12 @@ describe('M2: TutorialController Lifecycle, Snapshot Preservation & 14 Interacti
         palmY: 0.45
       })
     ]);
-    expect(controller.getCurrentStep()?.id).toBe('cue_paused');
-    // Precondition paused Step 5 and moved position away from cue
-    expect(appStore.getState().decks.A.isPlaying).toBe(false);
-    expect(appStore.getState().decks.B.isPlaying).toBe(false);
-
-    waitClearHands();
-
-    // -------------------------------------------------------------------------
-    // Step 5: cue_paused (rotate_right >= 55° while paused)
-    // -------------------------------------------------------------------------
-    stepFrame([
-      makeTrackedHand(1, makeHandPose('rotate_right', { palmX: 0.25, palmY: 0.45 }), {
-        deckId: 'A',
-        palmX: 0.25,
-        palmY: 0.45
-      })
-    ]);
     expect(controller.getCurrentStep()?.id).toBe('volume');
 
     waitClearHands();
 
     // -------------------------------------------------------------------------
-    // Step 6: volume (pinch_index moved >= 0.05)
+    // Step 5: volume (pinch_index moved >= 0.05)
     // -------------------------------------------------------------------------
     stepFrame([makeTrackedHand(1, makeHandPose('pinch_index', { palmX: 0.25, palmY: 0.50 }), { deckId: 'A', palmX: 0.25, palmY: 0.50 })]);
     // Tiny jitter (< 0.05) must not pass
@@ -714,18 +697,20 @@ describe('M2: TutorialController Lifecycle, Snapshot Preservation & 14 Interacti
     waitClearHands();
 
     // -------------------------------------------------------------------------
-    // Step 12: set_hotcue (Rock-On / spiderman_inward)
+    // Step 11: set_hotcue (Rock-On / spiderman_inward)
     // -------------------------------------------------------------------------
     stepFrame([makeTrackedHand(1, makeHandPose('spiderman_inward', { palmX: 0.25, palmY: 0.45 }), { deckId: 'A', palmX: 0.25, palmY: 0.45 })]);
     expect(controller.getCurrentStep()?.id).toBe('jump_hotcue');
-    // Precondition for Step 13 ensures hotCueSec !== null and playback running
+    // Precondition for jump_hotcue only sets/plays the deck with hot cue (Deck A), leaving Deck B paused & un-cued
     expect(appStore.getState().decks.A.hotCueSec).not.toBeNull();
     expect(appStore.getState().decks.A.isPlaying).toBe(true);
+    expect(appStore.getState().decks.B.hotCueSec).toBeNull();
+    expect(appStore.getState().decks.B.isPlaying).toBe(false);
 
     waitClearHands();
 
     // -------------------------------------------------------------------------
-    // Step 13: jump_hotcue (Spider-Man / spiderman_outward while playing)
+    // Step 12: jump_hotcue (Spider-Man / spiderman_outward while playing)
     // -------------------------------------------------------------------------
     const jumpVisuals = stepFrame([
       makeTrackedHand(1, makeHandPose('spiderman_outward', { palmX: 0.25, palmY: 0.45 }), {
@@ -735,6 +720,21 @@ describe('M2: TutorialController Lifecycle, Snapshot Preservation & 14 Interacti
       })
     ]);
     expect(jumpVisuals.some((v) => v.activeParameterLabel === 'HOT CUE' && v.triggerState === 'fired')).toBe(true);
+    expect(controller.getCurrentStep()?.id).toBe('cue_paused');
+    expect(appStore.getState().decks.A.isPlaying).toBe(false);
+
+    waitClearHands();
+
+    // -------------------------------------------------------------------------
+    // Step 13: cue_paused (rotate_right >= 55° while paused, after hot cue is set)
+    // -------------------------------------------------------------------------
+    stepFrame([
+      makeTrackedHand(1, makeHandPose('rotate_right', { palmX: 0.25, palmY: 0.45 }), {
+        deckId: 'A',
+        palmX: 0.25,
+        palmY: 0.45
+      })
+    ]);
     expect(controller.getCurrentStep()?.id).toBe('gestures_menu');
     expect(appStore.getState().overlays.showGestures).toBe(false);
 

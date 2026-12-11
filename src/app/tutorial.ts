@@ -84,15 +84,6 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
   {
     index: 4,
     stepNumber: 5,
-    id: 'cue_paused',
-    title: 'Cue (Paused)',
-    gesture: 'Open hand tilted right ≥ 55° (paused)',
-    instruction: 'While paused, tilt an open hand right ≥ 55° to jump to Cue and stay paused.',
-    hint: 'Returns to Hot Cue (or 0:00) without playing.'
-  },
-  {
-    index: 5,
-    stepNumber: 6,
     id: 'volume',
     title: 'Volume',
     gesture: 'Index pinch + move up/down',
@@ -100,8 +91,8 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
     hint: 'Move Volume at least 5% on either deck.'
   },
   {
-    index: 6,
-    stepNumber: 7,
+    index: 5,
+    stepNumber: 6,
     id: 'bass',
     title: 'Lows / Bass',
     gesture: 'Middle pinch + move up/down',
@@ -109,8 +100,8 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
     hint: 'Move Bass at least 5% on either deck.'
   },
   {
-    index: 7,
-    stepNumber: 8,
+    index: 6,
+    stepNumber: 7,
     id: 'mid',
     title: 'Mids',
     gesture: 'Ring pinch + move up/down',
@@ -118,8 +109,8 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
     hint: 'Move Mid at least 5% on either deck.'
   },
   {
-    index: 8,
-    stepNumber: 9,
+    index: 7,
+    stepNumber: 8,
     id: 'treble',
     title: 'Highs / Treble',
     gesture: 'Pinky pinch + move up/down',
@@ -127,8 +118,8 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
     hint: 'Move Treble at least 5% on either deck.'
   },
   {
-    index: 9,
-    stepNumber: 10,
+    index: 8,
+    stepNumber: 9,
     id: 'quick_reset',
     title: 'Quick Reset',
     gesture: 'Double-pinch same finger quickly',
@@ -136,8 +127,8 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
     hint: 'Two quick taps (< 350 ms) within 600 ms.'
   },
   {
-    index: 10,
-    stepNumber: 11,
+    index: 9,
+    stepNumber: 10,
     id: 'crossfader',
     title: 'Crossfader',
     gesture: 'One-finger point + slide left/right',
@@ -145,8 +136,8 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
     hint: 'Move Crossfader at least 5%.'
   },
   {
-    index: 11,
-    stepNumber: 12,
+    index: 10,
+    stepNumber: 11,
     id: 'set_hotcue',
     title: 'Set Hot Cue',
     gesture: 'Rock-On (thumb tucked in)',
@@ -154,13 +145,22 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
     hint: 'Keep your thumb tucked inward across the palm.'
   },
   {
-    index: 12,
-    stepNumber: 13,
+    index: 11,
+    stepNumber: 12,
     id: 'jump_hotcue',
     title: 'Jump to Hot Cue',
     gesture: 'Spider-Man (thumb out, playing)',
     instruction: 'While playing, show Spider-Man (thumb pointed out) to jump to your Hot Cue.',
     hint: 'Extend thumb outward while playback runs.'
+  },
+  {
+    index: 12,
+    stepNumber: 13,
+    id: 'cue_paused',
+    title: 'Cue (Paused)',
+    gesture: 'Open hand tilted right ≥ 55° (paused)',
+    instruction: 'While paused, tilt an open hand right ≥ 55° to jump to your Hot Cue and stay paused.',
+    hint: 'Returns to your Hot Cue without playing.'
   },
   {
     index: 13,
@@ -542,18 +542,27 @@ export class TutorialController {
         break;
       }
       case 'jump_hotcue': {
+        const state = this.store.getState();
+        const hotCueDecks = (['A', 'B'] as const).filter((id) => state.decks[id].hotCueSec !== null);
+        const targetDecks: readonly DeckId[] = hotCueDecks.length > 0 ? hotCueDecks : ['A'];
+
         for (const id of ['A', 'B'] as const) {
           const deck = this.store.getState().decks[id];
-          if (deck.hotCueSec === null) {
-            const duration = deck.file?.durationSec ?? 0;
-            const cuePos = duration > 0 ? Math.min(1.0, duration * 0.25) : 1.0;
-            this.engine.getDeck(id)?.setHotCuePoint(cuePos);
-            this.store.setHotCuePosition(id, cuePos);
+          if (targetDecks.includes(id)) {
+            if (deck.hotCueSec === null) {
+              const duration = deck.file?.durationSec ?? 0;
+              const cuePos = duration > 0 ? Math.min(1.0, duration * 0.25) : 1.0;
+              this.engine.getDeck(id)?.setHotCuePoint(cuePos);
+              this.store.setHotCuePosition(id, cuePos);
+            } else {
+              this.engine.getDeck(id)?.setHotCuePoint(deck.hotCueSec);
+            }
+            this.store.setTransportPlaying(id, true);
+            this.engine.getDeck(id)?.play();
           } else {
-            this.engine.getDeck(id)?.setHotCuePoint(deck.hotCueSec);
+            this.store.setTransportPlaying(id, false);
+            this.engine.getDeck(id)?.pause();
           }
-          this.store.setTransportPlaying(id, true);
-          this.engine.getDeck(id)?.play();
         }
         break;
       }

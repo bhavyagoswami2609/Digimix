@@ -176,9 +176,15 @@ describe('Hand Calibration System & Coordinate Frame', () => {
       'pinch_pinky'
     ]);
 
-    const icons = CALIBRATION_STEPS.map((s) => s.icon.trim());
-    expect(icons.every((ic) => ic.length > 0)).toBe(true);
-    expect(new Set(icons).size).toBe(CALIBRATION_STEPS.length);
+    const nonPinchIcons = CALIBRATION_STEPS.filter((s) => !s.id.startsWith('pinch_')).map((s) =>
+      s.icon.trim()
+    );
+    expect(nonPinchIcons.every((ic) => ic.length > 0)).toBe(true);
+    expect(new Set(nonPinchIcons).size).toBe(5);
+    const pinchIcons = CALIBRATION_STEPS.filter((s) => s.id.startsWith('pinch_')).map((s) =>
+      s.icon.trim()
+    );
+    expect(pinchIcons.every((ic) => ic.length === 0)).toBe(true);
   });
 
   it('progresses through all 9 calibration steps and locks in complete personalized profile', () => {

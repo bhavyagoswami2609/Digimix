@@ -378,28 +378,28 @@ export const CALIBRATION_STEPS: CalibrationStepConfig[] = [
     title: 'Index Pinch',
     instruction: 'Touch your thumb tip to your index fingertip with others open.',
     hint: 'Calibrates Volume / Crossfader pinch distance.',
-    icon: '👌'
+    icon: ''
   },
   {
     id: 'pinch_middle',
     title: 'Middle Pinch',
     instruction: 'Touch your thumb tip to your middle fingertip with others open.',
     hint: 'Calibrates Bass EQ pinch distance.',
-    icon: '🤌'
+    icon: ''
   },
   {
     id: 'pinch_ring',
     title: 'Ring Pinch',
     instruction: 'Touch your thumb tip to your ring fingertip with others open.',
     hint: 'Calibrates Mid EQ pinch distance.',
-    icon: '💍'
+    icon: ''
   },
   {
     id: 'pinch_pinky',
     title: 'Pinky Pinch',
     instruction: 'Touch your thumb tip to your pinky fingertip with others open.',
     hint: 'Calibrates Treble EQ pinch distance.',
-    icon: '🤙'
+    icon: ''
   }
 ];
 
