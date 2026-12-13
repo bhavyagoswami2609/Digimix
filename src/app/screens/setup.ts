@@ -18,7 +18,6 @@ export class SetupScreen implements ScreenComponent {
   private isMounted = false;
   private lastCamActionsKey = '';
   private calibrationLeadsToStage = false;
-  private calibratedThisSession = false;
 
   mount(container: HTMLElement): void {
     this.isMounted = true;
@@ -330,21 +329,19 @@ export class SetupScreen implements ScreenComponent {
       btnOpenMixer.disabled = false;
 
       if (state.camera.permission === 'granted') {
-        if (!this.calibratedThisSession) {
+        if (!profile.isCalibrated) {
           btnOpenMixer.textContent = 'Calibrate & Continue';
           missingLines.textContent = '';
           const note = document.createElement('span');
           note.className = 'setup-missing-text';
-          note.textContent = profile.isCalibrated
-            ? 'Next: confirm hand signs, then tutorial (saved ratios loaded)'
-            : 'Next: configure each hand sign, then tutorial';
+          note.textContent = 'Next: configure each hand sign, then tutorial';
           missingLines.appendChild(note);
         } else {
           btnOpenMixer.textContent = 'Open the mixer';
           missingLines.textContent = '';
           const note = document.createElement('span');
           note.className = 'setup-missing-text';
-          note.textContent = 'Hand signs calibrated';
+          note.textContent = 'Hand ratios saved (recalibrate anytime above)';
           missingLines.appendChild(note);
         }
       } else {
@@ -354,7 +351,9 @@ export class SetupScreen implements ScreenComponent {
     } else {
       btnOpenMixer.disabled = true;
       btnOpenMixer.textContent =
-        state.camera.permission === 'mouse-only' ? 'Open the mixer' : 'Calibrate & Continue';
+        state.camera.permission === 'mouse-only' || profile.isCalibrated
+          ? 'Open the mixer'
+          : 'Calibrate & Continue';
       missingLines.textContent = '';
       for (const m of missing) {
         const line = document.createElement('div');
@@ -366,15 +365,16 @@ export class SetupScreen implements ScreenComponent {
 
   private handleStartMixer() {
     const state = appStore.getState();
+    const profile = getActiveCalibrationProfile();
 
-    // Always walk through hand-sign configuration once per session when camera is granted,
-    // which then offers Start Tutorial (with Exit/Skip) or Skip to Mixer.
-    if (state.camera.permission === 'granted' && !this.calibratedThisSession) {
+    // If camera is granted and no saved calibration exists yet, calibrate first (then offer Tutorial).
+    // Once saved in localStorage, refreshes skip recalibration unless user clicks Recalibrate.
+    if (state.camera.permission === 'granted' && !profile.isCalibrated) {
       this.startCalibrationFlow(true);
       return;
     }
 
-    // Otherwise (mouse-only or already calibrated this session), proceed directly to stage
+    // Otherwise (mouse-only or already calibrated in localStorage), proceed directly to stage
     appStore.setScreen('stage');
   }
 
@@ -384,7 +384,6 @@ export class SetupScreen implements ScreenComponent {
 
     if (!this.calibrationModal) {
       this.calibrationModal = new CalibrationModal(() => {
-        this.calibratedThisSession = true;
         this.updateView();
         if (this.calibrationLeadsToStage) {
           appStore.setScreen('stage');
@@ -397,7 +396,6 @@ export class SetupScreen implements ScreenComponent {
     this.calibrationModal.setOnStartTutorial(
       leadsToStage
         ? () => {
-            this.calibratedThisSession = true;
             this.updateView();
             appStore.setScreen('stage');
             void tutorialController.start();
