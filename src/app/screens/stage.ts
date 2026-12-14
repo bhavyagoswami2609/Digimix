@@ -73,12 +73,7 @@ export class StageScreen implements ScreenComponent {
             <span class="rec-dot"></span>
             <span class="rec-timer mono" id="rec-timer">00:00</span>
           </div>
-          <button id="btn-header-mute">Mute</button>
           <button id="btn-header-rec">Rec</button>
-          <label class="header-checkbox-label" title="Can add lag on slower machines.">
-            <input type="checkbox" id="chk-include-video" class="header-checkbox">
-            <span>Video</span>
-          </label>
           <button id="btn-header-tuning">Tuning</button>
           <button id="btn-header-help">Help</button>
         </div>
@@ -176,7 +171,11 @@ export class StageScreen implements ScreenComponent {
                   <span class="deck-tag deck-tag-a">A</span>
                   <span class="deck-filename" id="filename-a">No track loaded</span>
                 </div>
-                <div class="deck-remaining-time mono" id="remaining-time-a">-00:00</div>
+                <div class="deck-header-right">
+                  <div class="deck-remaining-time mono" id="remaining-time-a">-00:00</div>
+                  <button type="button" class="deck-import-btn" id="btn-import-a">Import</button>
+                  <input type="file" id="input-import-a" accept="audio/*" hidden>
+                </div>
               </div>
               <canvas class="deck-overview-canvas" id="overview-canvas-a"></canvas>
               <canvas class="deck-beatview-canvas" id="beatview-canvas-a"></canvas>
@@ -191,10 +190,6 @@ export class StageScreen implements ScreenComponent {
                   <button id="btn-cue-a">Cue</button>
                   <button id="btn-hotcue-a" class="btn-hotcue">Hot Cue</button>
                   <button id="btn-sync-a">Sync</button>
-                  <button id="btn-half-a">Half</button>
-                  <button id="btn-double-a">Double</button>
-                  <button id="btn-slower-a">Slower</button>
-                  <button id="btn-faster-a">Faster</button>
                 </div>
               </div>
             </div>
@@ -206,7 +201,11 @@ export class StageScreen implements ScreenComponent {
                   <span class="deck-tag deck-tag-b">B</span>
                   <span class="deck-filename" id="filename-b">No track loaded</span>
                 </div>
-                <div class="deck-remaining-time mono" id="remaining-time-b">-00:00</div>
+                <div class="deck-header-right">
+                  <div class="deck-remaining-time mono" id="remaining-time-b">-00:00</div>
+                  <button type="button" class="deck-import-btn" id="btn-import-b">Import</button>
+                  <input type="file" id="input-import-b" accept="audio/*" hidden>
+                </div>
               </div>
               <canvas class="deck-overview-canvas" id="overview-canvas-b"></canvas>
               <canvas class="deck-beatview-canvas" id="beatview-canvas-b"></canvas>
@@ -221,10 +220,6 @@ export class StageScreen implements ScreenComponent {
                   <button id="btn-cue-b">Cue</button>
                   <button id="btn-hotcue-b" class="btn-hotcue">Hot Cue</button>
                   <button id="btn-sync-b">Sync</button>
-                  <button id="btn-half-b">Half</button>
-                  <button id="btn-double-b">Double</button>
-                  <button id="btn-slower-b">Slower</button>
-                  <button id="btn-faster-b">Faster</button>
                 </div>
               </div>
             </div>
@@ -384,22 +379,12 @@ export class StageScreen implements ScreenComponent {
       btnRec.addEventListener('click', () => this.toggleRecording());
     }
 
-    this.element.querySelector('#btn-header-mute')?.addEventListener('click', () => {
-      appStore.toggleMute();
-    });
     this.element.querySelector('#btn-header-tuning')?.addEventListener('click', () => {
       appStore.toggleTuningPanel();
     });
     this.element.querySelector('#btn-header-help')?.addEventListener('click', () => {
       appStore.toggleGesturesOverlay();
     });
-
-    const chkVideo = this.element.querySelector('#chk-include-video') as HTMLInputElement | null;
-    if (chkVideo) {
-      chkVideo.addEventListener('change', () => {
-        appStore.setIncludeVideo(chkVideo.checked);
-      });
-    }
   }
 
   private attachKeyboardEvents() {
@@ -555,12 +540,6 @@ export class StageScreen implements ScreenComponent {
 
   private updateView(state: ReturnType<typeof appStore.getState>) {
     if (!this.element) return;
-
-    // Header buttons
-    const btnMute = this.element.querySelector('#btn-header-mute') as HTMLButtonElement | null;
-    if (btnMute) {
-      btnMute.textContent = state.isMuted ? 'Unmute' : 'Mute';
-    }
 
     const sysMsgEl = this.element.querySelector('#stage-system-message') as HTMLElement | null;
     if (sysMsgEl) {

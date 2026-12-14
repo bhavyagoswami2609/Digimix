@@ -70,37 +70,21 @@ export class DeckPanelUI {
       audioEngine.performSync(this.deckId);
     });
 
-    // 4. Half & Double BPM
-    const btnHalf = this.container.querySelector(`#btn-half-${this.deckId.toLowerCase()}`) as HTMLButtonElement;
-    btnHalf.addEventListener('click', () => {
-      const state = appStore.getState().decks[this.deckId];
-      if (state.baseBpm) {
-        appStore.setDeckBpm(this.deckId, state.baseBpm / 2, state.firstBeatOffsetSec);
-      }
-    });
-
-    const btnDouble = this.container.querySelector(`#btn-double-${this.deckId.toLowerCase()}`) as HTMLButtonElement;
-    btnDouble.addEventListener('click', () => {
-      const state = appStore.getState().decks[this.deckId];
-      if (state.baseBpm) {
-        appStore.setDeckBpm(this.deckId, state.baseBpm * 2, state.firstBeatOffsetSec);
-      }
-    });
-
-    // 5. Nudge Slower / Faster (active while held)
-    const btnSlower = this.container.querySelector(`#btn-slower-${this.deckId.toLowerCase()}`) as HTMLButtonElement;
-    const btnFaster = this.container.querySelector(`#btn-faster-${this.deckId.toLowerCase()}`) as HTMLButtonElement;
-
-    const setupNudgeHold = (btn: HTMLButtonElement, direction: 'slower' | 'faster') => {
-      const start = () => appStore.setNudge(this.deckId, direction, true);
-      const stop = () => appStore.setNudge(this.deckId, direction, false);
-
-      btn.addEventListener('mousedown', start);
-      btn.addEventListener('mouseup', stop);
-      btn.addEventListener('mouseleave', stop);
-    };
-    setupNudgeHold(btnSlower, 'slower');
-    setupNudgeHold(btnFaster, 'faster');
+    // 4. Import Track button in deck top header
+    const btnImport = this.container.querySelector(`#btn-import-${this.deckId.toLowerCase()}`) as HTMLButtonElement | null;
+    const inputImport = this.container.querySelector(`#input-import-${this.deckId.toLowerCase()}`) as HTMLInputElement | null;
+    if (btnImport && inputImport) {
+      btnImport.addEventListener('click', () => {
+        inputImport.value = '';
+        inputImport.click();
+      });
+      inputImport.addEventListener('change', () => {
+        const file = inputImport.files?.[0];
+        if (file) {
+          audioEngine.loadTrackFile(this.deckId, file);
+        }
+      });
+    }
 
     // 6. Clickable BPM to type value
     const bpmGroup = this.container.querySelector(`#bpm-group-${this.deckId.toLowerCase()}`) as HTMLElement;
