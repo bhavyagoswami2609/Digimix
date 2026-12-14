@@ -170,27 +170,27 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
     stepNumber: 14,
     id: 'loop_in',
     title: 'Loop In',
-    gesture: 'Shaka sign (thumb + pinky out)',
-    instruction: 'Show the Shaka sign (thumb and pinky extended) to mark Loop In. The track highlights as it moves.',
-    hint: 'Works whether paused or playing.'
+    gesture: 'Show & hold Shaka sign',
+    instruction: 'Show and hold the Shaka sign (thumb + pinky out) to mark Loop In while the track plays.',
+    hint: 'Keep holding Shaka for your desired loop length.'
   },
   {
     index: 14,
     stepNumber: 15,
     id: 'loop_out',
     title: 'Loop Out',
-    gesture: 'Shaka sign again',
-    instruction: 'Show Shaka again after a few beats to close the loop and start looping.',
-    hint: 'Drop to rest briefly, then show Shaka again.'
+    gesture: 'Drop Shaka sign',
+    instruction: 'Drop the Shaka sign to close the loop and start looping from Loop In.',
+    hint: 'The highlighted span loops seamlessly.'
   },
   {
     index: 15,
     stepNumber: 16,
     id: 'loop_exit',
     title: 'Exit Loop',
-    gesture: 'Hold Shaka sign (~0.6 s)',
-    instruction: 'While looping, hold the Shaka sign until the hold bar fills to exit the loop.',
-    hint: 'Holding prevents accidental loop exits.'
+    gesture: 'Show Shaka sign again',
+    instruction: 'While looping, show the Shaka sign again to exit the loop.',
+    hint: 'Playback continues forward past the loop.'
   },
   {
     index: 16,

@@ -743,7 +743,7 @@ describe('M2: TutorialController Lifecycle, Snapshot Preservation & 14 Interacti
     waitClearHands();
 
     // -------------------------------------------------------------------------
-    // Step 14: loop_in (Shaka sign sets Loop In)
+    // Step 14: loop_in (Show & hold Shaka sign sets Loop In)
     // -------------------------------------------------------------------------
     stepFrame([
       makeTrackedHand(1, makeHandPose('shaka', { palmX: 0.25, palmY: 0.45 }), {
@@ -755,12 +755,17 @@ describe('M2: TutorialController Lifecycle, Snapshot Preservation & 14 Interacti
     expect(appStore.getState().decks.A.loopInSec).not.toBeNull();
     expect(controller.getCurrentStep()?.id).toBe('loop_out');
 
-    waitClearHands();
-
     // -------------------------------------------------------------------------
-    // Step 15: loop_out (Shaka sign again closes loop & starts looping)
+    // Step 15: loop_out (Drop Shaka sign closes loop & starts looping)
     // -------------------------------------------------------------------------
     appStore.setDeckPosition('A', (appStore.getState().decks.A.loopInSec ?? 0) + 2.0);
+    waitClearHands();
+    expect(appStore.getState().decks.A.loopActive).toBe(true);
+    expect(controller.getCurrentStep()?.id).toBe('loop_exit');
+
+    // -------------------------------------------------------------------------
+    // Step 16: loop_exit (Show Shaka sign again to exit loop)
+    // -------------------------------------------------------------------------
     stepFrame([
       makeTrackedHand(1, makeHandPose('shaka', { palmX: 0.25, palmY: 0.45 }), {
         deckId: 'A',
@@ -768,23 +773,6 @@ describe('M2: TutorialController Lifecycle, Snapshot Preservation & 14 Interacti
         palmY: 0.45
       })
     ]);
-    expect(appStore.getState().decks.A.loopActive).toBe(true);
-    expect(controller.getCurrentStep()?.id).toBe('loop_exit');
-
-    waitClearHands();
-
-    // -------------------------------------------------------------------------
-    // Step 16: loop_exit (Hold Shaka sign >= 550ms to exit loop)
-    // -------------------------------------------------------------------------
-    const shakaHoldHand = () => [
-      makeTrackedHand(1, makeHandPose('shaka', { palmX: 0.25, palmY: 0.45 }), {
-        deckId: 'A',
-        palmX: 0.25,
-        palmY: 0.45
-      })
-    ];
-    stepFrame(shakaHoldHand(), 40);
-    stepFrame(shakaHoldHand(), CONTROL_CONFIG.LOOP_EXIT_HOLD_MS + 50);
     expect(appStore.getState().decks.A.loopActive).toBe(false);
     expect(controller.getCurrentStep()?.id).toBe('gestures_menu');
     expect(appStore.getState().overlays.showGestures).toBe(false);

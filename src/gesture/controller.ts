@@ -31,6 +31,9 @@ export class GestureController {
   private handLastSeenTimes: Map<number, number> = new Map();
   // Per-hand post-grab guard window (release lockout blocking transport/hotcue triggers)
   private handPostGrabGuardUntil: Map<number, number> = new Map();
+  // Shaka loop gesture state: hold-to-define (down = Loop In, drop = Loop Out) & tap-to-exit latch
+  private handHoldingLoopInDeck: Map<number, DeckId> = new Map();
+  private handLoopExitLatched: Set<number> = new Set();
 
   // Help gesture tracking
   private helpHoldStartTime = 0;
@@ -244,6 +247,12 @@ export class GestureController {
     }
     const wristScreenX = mirroredWristX * rw + ox;
     const wristScreenY = wristRaw.y * rh + oy;
+
+    // If this hand was holding Shaka to define a loop and switched/dropped/grabbed, close the loop
+    if (effectivePose !== 'shaka' || target !== null) {
+      this.finishLoopInForHand(hand.id);
+      this.handLoopExitLatched.delete(hand.id);
+    }
 
     // A. Grabbing poses (Pinch, Peace, Point)
     if (target) {
@@ -478,46 +487,41 @@ export class GestureController {
     } else if (!target && effectivePose === 'shaka') {
       activeParameterLabel = 'LOOP';
       isGrabActive = false;
-      const deckState = appStore.getState().decks[deckId];
-      const loopAction = deckState.loopActive
-        ? ({ type: 'loop_exit', deckId } as const)
-        : deckState.loopInSec !== null
-        ? ({ type: 'loop_out', deckId } as const)
-        : ({ type: 'loop_in', deckId } as const);
-      const requiredHold = loopAction.type === 'loop_exit' ? CONTROL_CONFIG.LOOP_EXIT_HOLD_MS : 0;
+      trigger.update(false, { type: 'play_pause', deckId }, now, 0, hand.isInRestZone);
 
       if (isGuarded) {
-        trigger.update(false, loopAction, now, requiredHold, hand.isInRestZone);
+        this.finishLoopInForHand(hand.id);
+        this.handLoopExitLatched.delete(hand.id);
         poseNameLabel = 'Guarded';
         triggerProgress = 0;
         triggerState = 'guarded';
+      } else if (this.handLoopExitLatched.has(hand.id)) {
+        poseNameLabel = 'Loop Exited';
+        triggerProgress = 1;
+        triggerState = 'latched';
+      } else if (this.handHoldingLoopInDeck.has(hand.id)) {
+        poseNameLabel = 'Loop In (Hold)';
+        triggerProgress = 1;
+        triggerState = 'holding';
       } else {
-        const trRes = trigger.update(true, loopAction, now, requiredHold, hand.isInRestZone);
-        if (loopAction.type === 'loop_exit') {
-          poseNameLabel = trRes.isLatched && !trRes.hasFired ? 'Loop Exited' : 'Hold: Exit Loop';
-        } else if (loopAction.type === 'loop_out') {
-          poseNameLabel = trRes.isLatched && !trRes.hasFired ? 'Looping' : 'Loop Out';
+        const deckState = appStore.getState().decks[deckId];
+        const deckNode = audioEngine.getDeck(deckId);
+        const pos = deckNode ? deckNode.getCurrentPosition() : deckState.currentPositionSec;
+        if (deckState.loopActive) {
+          appStore.clearDeckLoop(deckId);
+          this.handLoopExitLatched.add(hand.id);
+          poseNameLabel = 'Loop Exited';
+          triggerProgress = 1;
+          triggerState = 'fired';
         } else {
-          poseNameLabel = trRes.isLatched && !trRes.hasFired ? 'Loop In Set' : 'Loop In';
-        }
-        triggerProgress = trRes.progress;
-        triggerState = trRes.hasFired
-          ? 'fired'
-          : trRes.isLatched
-          ? 'latched'
-          : trRes.action !== null || trRes.progress > 0
-          ? 'holding'
-          : 'idle';
-        if (trRes.hasFired) {
-          const deckNode = audioEngine.getDeck(deckId);
-          const pos = deckNode ? deckNode.getCurrentPosition() : deckState.currentPositionSec;
-          if (loopAction.type === 'loop_in') {
-            appStore.setDeckLoopIn(deckId, pos);
-          } else if (loopAction.type === 'loop_out') {
-            appStore.setDeckLoopOut(deckId, pos);
-          } else {
-            appStore.clearDeckLoop(deckId);
+          if (!deckState.isPlaying) {
+            appStore.setTransportPlaying(deckId, true);
           }
+          appStore.setDeckLoopIn(deckId, pos);
+          this.handHoldingLoopInDeck.set(hand.id, deckId);
+          poseNameLabel = 'Loop In (Hold)';
+          triggerProgress = 1;
+          triggerState = 'fired';
         }
       }
     } else {
@@ -665,7 +669,21 @@ export class GestureController {
     }
   }
 
+  private finishLoopInForHand(handId: number) {
+    const loopDeckId = this.handHoldingLoopInDeck.get(handId);
+    if (!loopDeckId) return;
+    this.handHoldingLoopInDeck.delete(handId);
+    const deckState = appStore.getState().decks[loopDeckId];
+    if (deckState.loopInSec !== null && !deckState.loopActive) {
+      const deckNode = audioEngine.getDeck(loopDeckId);
+      const pos = deckNode ? deckNode.getCurrentPosition() : deckState.currentPositionSec;
+      appStore.setDeckLoopOut(loopDeckId, pos);
+    }
+  }
+
   private releaseHand(handId: number, now: number, guardMs: number) {
+    this.finishLoopInForHand(handId);
+    this.handLoopExitLatched.delete(handId);
     this.handLastSeenTimes.delete(handId);
     this.handDetectors.delete(handId);
     this.handTriggers.delete(handId);

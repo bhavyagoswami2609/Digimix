@@ -139,21 +139,14 @@ export class DeckAudioNode {
   clearLoopRegion(): void {
     if (!this.loopRegion) return;
     if (this.isPlaying && this.buffer) {
-      this.offset = this.getCurrentPosition();
-      this.startTime = this.ctx.currentTime;
+      const pos = this.getCurrentPosition();
+      this.offset = pos;
+      this.loopRegion = null;
+      this.stopInternal();
+      this.startSourceAt(pos);
+      return;
     }
     this.loopRegion = null;
-    if (this.sourceNode) {
-      if (this.loop && this.buffer && this.buffer.duration > 0) {
-        this.sourceNode.loop = true;
-        this.sourceNode.loopStart = 0;
-        this.sourceNode.loopEnd = this.buffer.duration;
-      } else {
-        this.sourceNode.loop = false;
-        this.sourceNode.loopStart = 0;
-        this.sourceNode.loopEnd = 0;
-      }
-    }
   }
 
   getLoopRegion(): { start: number; end: number } | null {

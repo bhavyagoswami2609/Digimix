@@ -120,7 +120,7 @@ export class HelpGesturesOverlay {
             <tr data-gesture="Loop">
               <td>Loop (In / Out / Exit)</td>
               <td>Shaka sign (thumb &amp; pinky out)</td>
-              <td>Tap once for Loop In, again for Loop Out; hold ~0.6 s to exit</td>
+              <td>Hold for loop duration, drop to start looping; show again to exit</td>
             </tr>
             <tr data-gesture="Restart">
               <td>Restart</td>
