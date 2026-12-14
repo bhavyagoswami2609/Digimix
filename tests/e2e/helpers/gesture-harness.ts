@@ -85,6 +85,7 @@ export type SyntheticPoseKind =
   | 'thumbs_up'
   | 'spiderman_inward'
   | 'spiderman_outward'
+  | 'shaka'
   | 'pinch_index'
   | 'pinch_middle'
   | 'pinch_ring'
@@ -322,6 +323,17 @@ export function makeHandPose(
       thumb4 = { x: pinkyTipOverride.x, y: pinkyTipOverride.y + pinchDist * s };
       break;
     }
+
+    case 'shaka':
+      indexR = 0.88;
+      middleR = 0.88;
+      ringR = 0.88;
+      pinkyR = extR;
+      thumb1 = { x: 0.32 * s, y: -0.25 * s };
+      thumb2 = { x: 0.56 * s, y: -0.50 * s };
+      thumb3 = { x: 0.78 * s, y: -0.72 * s };
+      thumb4 = { x: 0.96 * s, y: -0.88 * s };
+      break;
 
     case 'clumped_pinch_index':
       indexR = 0.90;

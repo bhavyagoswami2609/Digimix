@@ -55,7 +55,8 @@ export function drawOverviewWaveform(
   peaks: WaveformPeaks | null,
   progress: number, // 0 to 1
   deckColor: string,
-  hotCueProgress?: number | null
+  hotCueProgress?: number | null,
+  loopProgress?: { inP: number; outP: number; active: boolean } | null
 ) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -78,6 +79,22 @@ export function drawOverviewWaveform(
   const playheadX = Math.max(0, Math.min(w, progress * w));
   const midY = h / 2;
   const halfH = (h / 2) * 0.95;
+
+  // 0. Loop Region Highlight (solid tint behind waveform)
+  if (loopProgress && loopProgress.inP >= 0 && loopProgress.inP <= 1) {
+    const startP = Math.max(0, Math.min(1, loopProgress.inP));
+    const endP = Math.max(startP, Math.min(1, loopProgress.outP));
+    const lx = Math.floor(startP * w);
+    const rx = Math.floor(endP * w);
+    const lw = Math.max(2, rx - lx);
+    ctx.fillStyle = loopProgress.active ? 'rgba(16, 185, 129, 0.24)' : 'rgba(16, 185, 129, 0.15)';
+    ctx.fillRect(lx, 0, lw, h);
+    ctx.fillStyle = '#10B981';
+    ctx.fillRect(lx, 0, 2, h);
+    if (loopProgress.active || rx > lx + 2) {
+      ctx.fillRect(Math.max(lx + 2, rx - 1), 0, 2, h);
+    }
+  }
 
   const bucketScale = peaks.length / w;
 
@@ -134,7 +151,8 @@ export function drawBeatViewWaveform(
   windowDurationSec: number, // ~8s
   beatLines: BeatGridLine[],
   deckColor: string,
-  hotCueSec?: number | null
+  hotCueSec?: number | null,
+  loopRegion?: { inSec: number; outSec: number; active: boolean } | null
 ) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -229,6 +247,34 @@ export function drawBeatViewWaveform(
       ctx.fillStyle = '#000000';
       ctx.font = 'bold 9px monospace';
       ctx.fillText('1', cueX + 1, 8);
+    }
+  }
+
+  // Loop Region Highlight on scrolling view
+  if (loopRegion) {
+    const startSec = loopRegion.inSec;
+    const endSec = Math.max(startSec, loopRegion.outSec);
+    const inX = ((startSec - startTime) / windowDurationSec) * w;
+    const outX = ((endSec - startTime) / windowDurationSec) * w;
+    const visStart = Math.max(0, inX);
+    const visEnd = Math.min(w, outX);
+    if (visEnd > visStart) {
+      ctx.fillStyle = loopRegion.active ? 'rgba(16, 185, 129, 0.22)' : 'rgba(16, 185, 129, 0.14)';
+      ctx.fillRect(visStart, 0, visEnd - visStart, h);
+    }
+    if (inX >= 0 && inX <= w) {
+      ctx.fillStyle = '#10B981';
+      ctx.fillRect(Math.floor(inX) - 1, 0, 2, h);
+      ctx.font = 'bold 8px monospace';
+      ctx.fillText('IN', Math.floor(inX) + 3, 9);
+    }
+    if ((loopRegion.active || endSec > startSec + 0.05) && outX >= 0 && outX <= w) {
+      ctx.fillStyle = '#10B981';
+      ctx.fillRect(Math.floor(outX) - 1, 0, 2, h);
+      if (loopRegion.active) {
+        ctx.font = 'bold 8px monospace';
+        ctx.fillText('OUT', Math.max(2, Math.floor(outX) - 20), 9);
+      }
     }
   }
 }

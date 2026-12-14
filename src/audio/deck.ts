@@ -29,6 +29,7 @@ export class DeckAudioNode {
   private cuePoint = 0; // cue point track seconds
   private hotCuePoint: number | null = null;
   private loop = false;
+  private loopRegion: { start: number; end: number } | null = null;
   private isNudgingSlower = false;
   private isNudgingFaster = false;
 
@@ -91,6 +92,7 @@ export class DeckAudioNode {
     this.offset = 0;
     this.cuePoint = 0;
     this.hotCuePoint = null;
+    this.loopRegion = null;
     this.startTime = 0;
     if (buffer) {
       this.peaks = computeWaveformPeaks(buffer, targetBuckets);
@@ -121,6 +123,43 @@ export class DeckAudioNode {
     return this.loop;
   }
 
+  setLoopRegion(inSec: number, outSec: number): void {
+    if (!this.buffer || this.buffer.duration <= 0) return;
+    const dur = this.buffer.duration;
+    const start = Math.max(0, Math.min(dur - 0.1, inSec));
+    const end = Math.max(start + 0.1, Math.min(dur, outSec));
+    this.loopRegion = { start, end };
+    this.offset = start;
+    if (this.isPlaying) {
+      this.stopInternal();
+      this.startSourceAt(start);
+    }
+  }
+
+  clearLoopRegion(): void {
+    if (!this.loopRegion) return;
+    if (this.isPlaying && this.buffer) {
+      this.offset = this.getCurrentPosition();
+      this.startTime = this.ctx.currentTime;
+    }
+    this.loopRegion = null;
+    if (this.sourceNode) {
+      if (this.loop && this.buffer && this.buffer.duration > 0) {
+        this.sourceNode.loop = true;
+        this.sourceNode.loopStart = 0;
+        this.sourceNode.loopEnd = this.buffer.duration;
+      } else {
+        this.sourceNode.loop = false;
+        this.sourceNode.loopStart = 0;
+        this.sourceNode.loopEnd = 0;
+      }
+    }
+  }
+
+  getLoopRegion(): { start: number; end: number } | null {
+    return this.loopRegion;
+  }
+
   getBuffer(): AudioBuffer | null {
     return this.buffer;
   }
@@ -143,6 +182,12 @@ export class DeckAudioNode {
     if (!this.isPlaying) return this.offset;
     const now = this.ctx.currentTime;
     const pos = this.offset + (now - this.startTime) * this.rate;
+    if (this.loopRegion) {
+      const len = this.loopRegion.end - this.loopRegion.start;
+      if (len > 0 && pos >= this.loopRegion.start) {
+        return this.loopRegion.start + ((pos - this.loopRegion.start) % len);
+      }
+    }
     if (this.loop) {
       if (this.buffer.duration <= 0) return 0;
       return ((pos % this.buffer.duration) + this.buffer.duration) % this.buffer.duration;
@@ -283,10 +328,16 @@ export class DeckAudioNode {
     const normalizedStart = this.normalizePosition(trackTimeSec);
     const source = this.ctx.createBufferSource();
     source.buffer = this.buffer;
-    source.loop = this.loop;
-    if (this.loop && this.buffer.duration > 0) {
-      source.loopStart = 0;
-      source.loopEnd = this.buffer.duration;
+    if (this.loopRegion) {
+      source.loop = true;
+      source.loopStart = this.loopRegion.start;
+      source.loopEnd = this.loopRegion.end;
+    } else {
+      source.loop = this.loop;
+      if (this.loop && this.buffer.duration > 0) {
+        source.loopStart = 0;
+        source.loopEnd = this.buffer.duration;
+      }
     }
     // "The one exception is playbackRate, which must never be ramped: set it directly"
     source.playbackRate.value = this.rate;
@@ -296,7 +347,7 @@ export class DeckAudioNode {
     this.offset = normalizedStart;
 
     source.onended = () => {
-      if (this.sourceNode === source && !this.loop) {
+      if (this.sourceNode === source && !this.loop && !this.loopRegion) {
         // Track naturally finished
         const currentPos = this.getCurrentPosition();
         if (this.buffer && currentPos >= this.buffer.duration - 0.05) {

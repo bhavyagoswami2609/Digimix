@@ -343,6 +343,9 @@ describe('M2: TutorialController Lifecycle, Snapshot Preservation & 14 Interacti
       'set_hotcue',
       'jump_hotcue',
       'cue_paused',
+      'loop_in',
+      'loop_out',
+      'loop_exit',
       'gestures_menu'
     ];
     expect(TUTORIAL_STEPS.map((s) => s.id)).toEqual(expectedIds);
@@ -477,7 +480,7 @@ describe('M2: TutorialController Lifecycle, Snapshot Preservation & 14 Interacti
     await controller.start();
     expect(controller.getCurrentStep()?.id).toBe('match_tempo');
 
-    for (let i = 1; i < 14; i++) {
+    for (let i = 1; i < 17; i++) {
       controller.skipStep();
       expect(appStore.getState().tutorial.stepIndex).toBe(i);
       expect(controller.getCurrentStep()?.id).toBe(TUTORIAL_STEPS[i].id);
@@ -496,8 +499,8 @@ describe('M2: TutorialController Lifecycle, Snapshot Preservation & 14 Interacti
     controller.skipStep();
     expect(appStore.getState().tutorial).toEqual({
       isActive: false,
-      stepIndex: 13,
-      totalSteps: 14,
+      stepIndex: 16,
+      totalSteps: 17,
       isComplete: true,
       completionReason: 'completed'
     });
@@ -735,13 +738,61 @@ describe('M2: TutorialController Lifecycle, Snapshot Preservation & 14 Interacti
         palmY: 0.45
       })
     ]);
+    expect(controller.getCurrentStep()?.id).toBe('loop_in');
+
+    waitClearHands();
+
+    // -------------------------------------------------------------------------
+    // Step 14: loop_in (Shaka sign sets Loop In)
+    // -------------------------------------------------------------------------
+    stepFrame([
+      makeTrackedHand(1, makeHandPose('shaka', { palmX: 0.25, palmY: 0.45 }), {
+        deckId: 'A',
+        palmX: 0.25,
+        palmY: 0.45
+      })
+    ]);
+    expect(appStore.getState().decks.A.loopInSec).not.toBeNull();
+    expect(controller.getCurrentStep()?.id).toBe('loop_out');
+
+    waitClearHands();
+
+    // -------------------------------------------------------------------------
+    // Step 15: loop_out (Shaka sign again closes loop & starts looping)
+    // -------------------------------------------------------------------------
+    appStore.setDeckPosition('A', (appStore.getState().decks.A.loopInSec ?? 0) + 2.0);
+    stepFrame([
+      makeTrackedHand(1, makeHandPose('shaka', { palmX: 0.25, palmY: 0.45 }), {
+        deckId: 'A',
+        palmX: 0.25,
+        palmY: 0.45
+      })
+    ]);
+    expect(appStore.getState().decks.A.loopActive).toBe(true);
+    expect(controller.getCurrentStep()?.id).toBe('loop_exit');
+
+    waitClearHands();
+
+    // -------------------------------------------------------------------------
+    // Step 16: loop_exit (Hold Shaka sign >= 550ms to exit loop)
+    // -------------------------------------------------------------------------
+    const shakaHoldHand = () => [
+      makeTrackedHand(1, makeHandPose('shaka', { palmX: 0.25, palmY: 0.45 }), {
+        deckId: 'A',
+        palmX: 0.25,
+        palmY: 0.45
+      })
+    ];
+    stepFrame(shakaHoldHand(), 40);
+    stepFrame(shakaHoldHand(), CONTROL_CONFIG.LOOP_EXIT_HOLD_MS + 50);
+    expect(appStore.getState().decks.A.loopActive).toBe(false);
     expect(controller.getCurrentStep()?.id).toBe('gestures_menu');
     expect(appStore.getState().overlays.showGestures).toBe(false);
 
     waitClearHands();
 
     // -------------------------------------------------------------------------
-    // Step 14: gestures_menu (Both open palms in upper frame for 1200ms)
+    // Step 17: gestures_menu (Both open palms in upper frame for 1200ms)
     // -------------------------------------------------------------------------
     const twoOpenHands = () => [
       makeTrackedHand(1, makeHandPose('open', { palmX: 0.25, palmY: 0.35 }), { deckId: 'A', palmX: 0.25, palmY: 0.35 }),
@@ -757,8 +808,8 @@ describe('M2: TutorialController Lifecycle, Snapshot Preservation & 14 Interacti
     expect(appStore.getState().overlays.showGestures).toBe(true);
     expect(appStore.getState().tutorial).toEqual({
       isActive: false,
-      stepIndex: 13,
-      totalSteps: 14,
+      stepIndex: 16,
+      totalSteps: 17,
       isComplete: true,
       completionReason: 'completed'
     });

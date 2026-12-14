@@ -27,6 +27,8 @@ function getHighlightedTipsForStep(stepId: CalibrationStepId): Set<number> {
     case 'spiderman_inward':
     case 'spiderman_outward':
       return new Set([4, 8, 20]);
+    case 'shaka':
+      return new Set([4, 20]);
     case 'open':
       return new Set([4, 8, 12, 16, 20]);
     default:

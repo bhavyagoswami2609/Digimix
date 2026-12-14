@@ -39,6 +39,9 @@ export interface DeckState {
   hotCueSec: number | null;
   hotCueAction: 'set' | 'jump' | null;
   hotCueLatencySec?: number;
+  loopInSec: number | null;
+  loopOutSec: number | null;
+  loopActive: boolean;
   isNudgingSlower: boolean;
   isNudgingFaster: boolean;
   file: {
@@ -139,6 +142,9 @@ function createInitialDeck(): DeckState {
     isCueing: false,
     hotCueSec: null,
     hotCueAction: null,
+    loopInSec: null,
+    loopOutSec: null,
+    loopActive: false,
     isNudgingSlower: false,
     isNudgingFaster: false,
     file: null,
@@ -435,6 +441,69 @@ class Store {
     this.notify();
   }
 
+  setDeckLoopIn(deckId: DeckId, inSec: number) {
+    const deck = this.state.decks[deckId];
+    const duration = deck.file?.durationSec ?? 0;
+    const clampedIn = duration > 0 ? Math.max(0, Math.min(duration - 0.1, inSec)) : Math.max(0, inSec);
+    this.state = {
+      ...this.state,
+      decks: {
+        ...this.state.decks,
+        [deckId]: {
+          ...deck,
+          loopInSec: clampedIn,
+          loopOutSec: null,
+          loopActive: false
+        }
+      }
+    };
+    this.notify();
+  }
+
+  setDeckLoopOut(deckId: DeckId, outSec: number) {
+    const deck = this.state.decks[deckId];
+    if (deck.loopInSec === null) return;
+    const duration = deck.file?.durationSec ?? 0;
+    const minOut = deck.loopInSec + 0.15;
+    let clampedOut = Math.max(minOut, outSec);
+    if (duration > 0) {
+      clampedOut = Math.min(duration, clampedOut);
+    }
+    if (clampedOut <= deck.loopInSec + 0.05) return;
+    this.state = {
+      ...this.state,
+      decks: {
+        ...this.state.decks,
+        [deckId]: {
+          ...deck,
+          loopOutSec: clampedOut,
+          loopActive: true,
+          currentPositionSec: deck.loopInSec,
+          isPlaying: true
+        }
+      }
+    };
+    this.notify();
+  }
+
+  clearDeckLoop(deckId: DeckId) {
+    const deck = this.state.decks[deckId];
+    if (deck.loopInSec === null && deck.loopOutSec === null && !deck.loopActive) return;
+    this.state = {
+      ...this.state,
+      decks: {
+        ...this.state.decks,
+        [deckId]: {
+          ...deck,
+          loopInSec: null,
+          loopOutSec: null,
+          loopActive: false
+        }
+      }
+    };
+    this.notify();
+  }
+
   setDeckFile(deckId: DeckId, file: { name: string; durationSec: number; buffer: AudioBuffer | null } | null) {
     const deck = this.state.decks[deckId];
     this.state = {
@@ -447,6 +516,9 @@ class Store {
           baseBpm: null,
           bpmDetectionFailed: false,
           isAnalyzingBpm: false,
+          loopInSec: null,
+          loopOutSec: null,
+          loopActive: false,
           currentPositionSec: 0
         }
       }

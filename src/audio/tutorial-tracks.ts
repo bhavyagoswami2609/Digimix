@@ -480,8 +480,10 @@ export function restoreMixerSnapshot(
       if (store === appStore) {
         engine.clearDeck(deckId);
       } else {
+        deckNode?.clearLoopRegion();
         deckNode?.setLoop(false);
         deckNode?.setBuffer(null);
+        store.clearDeckLoop(deckId);
         store.setTransportPlaying(deckId, false);
         store.setHotCuePosition(deckId, null);
         store.setDeckFile(deckId, null);
@@ -490,8 +492,10 @@ export function restoreMixerSnapshot(
         store.setDeckPosition(deckId, 0);
       }
     } else {
+      deckNode?.clearLoopRegion();
       deckNode?.setLoop(false);
       deckNode?.setBuffer(snap.file.buffer);
+      store.clearDeckLoop(deckId);
       store.setDeckFile(deckId, {
         name: snap.file.name,
         durationSec: snap.file.durationSec,

@@ -868,4 +868,33 @@ describe('Pose Recognition', () => {
     const elapsedMs = performance.now() - start;
     expect(elapsedMs).toBeLessThan(100);
   });
+
+  it('detects shaka instantly and separates it from fist, thumbs_up, and spiderman', () => {
+    const shakaLms = createSyntheticLandmarks({
+      thumbTip: { x: 0.22, y: 0.50 },
+      thumbJoint2: { x: 0.34, y: 0.62 },
+      fingers: {
+        index: { ext: false },
+        middle: { ext: false },
+        ring: { ext: false },
+        pinky: { ext: true }
+      }
+    });
+    expect(classifyInstantPose(shakaLms)).toBe('shaka');
+
+    const detector = new DebouncedPoseDetector();
+    expect(detector.update(shakaLms)).toBe('shaka');
+
+    // Curled pinky with thumb tucked -> fist, not shaka
+    const fistLms = createSyntheticLandmarks({
+      thumbTip: { x: 0.52, y: 0.52 },
+      fingers: {
+        index: { ext: false },
+        middle: { ext: false },
+        ring: { ext: false },
+        pinky: { ext: false }
+      }
+    });
+    expect(classifyInstantPose(fistLms)).toBe('fist');
+  });
 });

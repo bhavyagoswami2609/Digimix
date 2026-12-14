@@ -431,6 +431,22 @@ export class AudioEngine {
     if (deck.isCueing && !prevDeck.isCueing) {
       node.cue();
     }
+
+    if (deck.loopActive && deck.loopInSec !== null && deck.loopOutSec !== null) {
+      const loopChanged =
+        !prevDeck.loopActive ||
+        deck.loopInSec !== prevDeck.loopInSec ||
+        deck.loopOutSec !== prevDeck.loopOutSec;
+      if (loopChanged) {
+        this.ensureStartupRamp();
+        node.setLoopRegion(deck.loopInSec, deck.loopOutSec);
+        if (deck.isPlaying && !node.getIsPlaying()) {
+          node.play();
+        }
+      }
+    } else if (!deck.loopActive && prevDeck.loopActive) {
+      node.clearLoopRegion();
+    }
   }
 
   destroy() {

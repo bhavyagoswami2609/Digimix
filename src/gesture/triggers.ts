@@ -8,6 +8,9 @@ export type TriggerAction =
   | { type: 'cue_paused'; deckId: DeckId }
   | { type: 'set_hotcue'; deckId: DeckId }
   | { type: 'jump_hotcue'; deckId: DeckId }
+  | { type: 'loop_in'; deckId: DeckId }
+  | { type: 'loop_out'; deckId: DeckId }
+  | { type: 'loop_exit'; deckId: DeckId }
   | { type: 'help_toggle' };
 
 export interface TriggerState {

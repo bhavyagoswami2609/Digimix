@@ -7,6 +7,7 @@ export type DetectedPoseName =
   | 'fist'
   | 'spiderman_inward'
   | 'spiderman_outward'
+  | 'shaka'
   | 'rotate_left'
   | 'rotate_right'
   | 'point'
@@ -238,6 +239,20 @@ export function classifyInstantPose(
   }
 
   const releaseThreshold = profile.pinchReleaseDist || POSE_CONFIG.PINCH_RELEASE_DISTANCE;
+  const shakaThumbThresh = profile.shakaThumbDist ?? POSE_CONFIG.SHAKA_THUMB_DIST;
+
+  // 3b. Shaka (Loop):
+  // Index, middle, ring strictly curled; pinky extended; thumb extended out from palm & away from pinky tip.
+  if (
+    curlIndex &&
+    curlMiddle &&
+    curlRing &&
+    extPinky &&
+    dPinky > releaseThreshold &&
+    thumbFromMidBase >= shakaThumbThresh
+  ) {
+    return 'shaka';
+  }
 
   // 4. Point:
   // Index extended, middle, ring and pinky strictly curled, and d(index) above calibrated pinch release.
@@ -438,7 +453,8 @@ export class DebouncedPoseDetector {
       raw === 'rotate_left' ||
       raw === 'rotate_right' ||
       raw === 'spiderman_inward' ||
-      raw === 'spiderman_outward';
+      raw === 'spiderman_outward' ||
+      raw === 'shaka';
 
     const requiredFrames = isInstantTrigger ? 1 : POSE_CONFIG.POSE_CONFIRM_FRAMES;
 

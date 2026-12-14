@@ -514,7 +514,8 @@ describe('Tier 1 — Happy Path Feature Suite (F1–F12)', () => {
         'pinch_index',
         'pinch_middle',
         'pinch_ring',
-        'pinch_pinky'
+        'pinch_pinky',
+        'shaka'
       ];
       for (const id of expected) {
         expect(stepIds).toContain(id);
@@ -533,7 +534,8 @@ describe('Tier 1 — Happy Path Feature Suite (F1–F12)', () => {
         'pinch_index',
         'pinch_middle',
         'pinch_ring',
-        'pinch_pinky'
+        'pinch_pinky',
+        'shaka'
       ];
 
       for (const pose of poses) {

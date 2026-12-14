@@ -70,6 +70,17 @@ function makeSpidermanOutwardHand(): NormalizedLandmark[] {
   return lms;
 }
 
+function makeShakaHand(): NormalizedLandmark[] {
+  const lms = makeFistHand();
+  lms[18] = { x: 0.60, y: 0.42 };
+  lms[19] = { x: 0.60, y: 0.30 };
+  lms[20] = { x: 0.60, y: 0.20 };
+  lms[2] = { x: 0.34, y: 0.62 };
+  lms[3] = { x: 0.28, y: 0.56 };
+  lms[4] = { x: 0.22, y: 0.50 };
+  return lms;
+}
+
 function makePinchHand(target: 'index' | 'middle' | 'ring' | 'pinky', gapY = 0.01): NormalizedLandmark[] {
   const lms = makeOpenHand();
   lms[8] = { x: 0.45, y: 0.15 };
@@ -163,7 +174,7 @@ describe('Hand Calibration System & Coordinate Frame', () => {
     expect(localClose.y).toBeCloseTo(localFar.y, 2);
   });
 
-  it('defines all 9 active calibration steps in order with unique icons', () => {
+  it('defines all 10 active calibration steps in order with unique icons', () => {
     expect(CALIBRATION_STEPS.map((s) => s.id)).toEqual([
       'open',
       'fist',
@@ -173,24 +184,25 @@ describe('Hand Calibration System & Coordinate Frame', () => {
       'pinch_index',
       'pinch_middle',
       'pinch_ring',
-      'pinch_pinky'
+      'pinch_pinky',
+      'shaka'
     ]);
 
     const nonPinchIcons = CALIBRATION_STEPS.filter((s) => !s.id.startsWith('pinch_')).map((s) =>
       s.icon.trim()
     );
     expect(nonPinchIcons.every((ic) => ic.length > 0)).toBe(true);
-    expect(new Set(nonPinchIcons).size).toBe(5);
+    expect(new Set(nonPinchIcons).size).toBe(6);
     const pinchIcons = CALIBRATION_STEPS.filter((s) => s.id.startsWith('pinch_')).map((s) =>
       s.icon.trim()
     );
     expect(pinchIcons.every((ic) => ic.length === 0)).toBe(true);
   });
 
-  it('progresses through all 9 calibration steps and locks in complete personalized profile', () => {
+  it('progresses through all 10 calibration steps and locks in complete personalized profile', () => {
     const session = new CalibrationSession();
     expect(session.isComplete()).toBe(false);
-    expect(session.getTotalSteps()).toBe(9);
+    expect(session.getTotalSteps()).toBe(10);
     expect(session.getCurrentStep()?.id).toBe('open');
 
     const stepFixtures: Array<{ step: string; lms: NormalizedLandmark[] }> = [
@@ -202,7 +214,8 @@ describe('Hand Calibration System & Coordinate Frame', () => {
       { step: 'pinch_index', lms: makePinchHand('index') },
       { step: 'pinch_middle', lms: makePinchHand('middle') },
       { step: 'pinch_ring', lms: makePinchHand('ring') },
-      { step: 'pinch_pinky', lms: makePinchHand('pinky') }
+      { step: 'pinch_pinky', lms: makePinchHand('pinky') },
+      { step: 'shaka', lms: makeShakaHand() }
     ];
 
     let t = 1000;
@@ -537,7 +550,8 @@ describe('Hand Calibration System & Coordinate Frame', () => {
       { step: 'pinch_index', lms: makePinchHand('index') },
       { step: 'pinch_middle', lms: makePinchHand('middle') },
       { step: 'pinch_ring', lms: makePinchHand('ring') },
-      { step: 'pinch_pinky', lms: makePinchHand('pinky') }
+      { step: 'pinch_pinky', lms: makePinchHand('pinky') },
+      { step: 'shaka', lms: makeShakaHand() }
     ];
 
     let t = 1000;

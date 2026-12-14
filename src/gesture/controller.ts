@@ -475,6 +475,51 @@ export class GestureController {
           appStore.jumpHotCue(deckId);
         }
       }
+    } else if (!target && effectivePose === 'shaka') {
+      activeParameterLabel = 'LOOP';
+      isGrabActive = false;
+      const deckState = appStore.getState().decks[deckId];
+      const loopAction = deckState.loopActive
+        ? ({ type: 'loop_exit', deckId } as const)
+        : deckState.loopInSec !== null
+        ? ({ type: 'loop_out', deckId } as const)
+        : ({ type: 'loop_in', deckId } as const);
+      const requiredHold = loopAction.type === 'loop_exit' ? CONTROL_CONFIG.LOOP_EXIT_HOLD_MS : 0;
+
+      if (isGuarded) {
+        trigger.update(false, loopAction, now, requiredHold, hand.isInRestZone);
+        poseNameLabel = 'Guarded';
+        triggerProgress = 0;
+        triggerState = 'guarded';
+      } else {
+        const trRes = trigger.update(true, loopAction, now, requiredHold, hand.isInRestZone);
+        if (loopAction.type === 'loop_exit') {
+          poseNameLabel = trRes.isLatched && !trRes.hasFired ? 'Loop Exited' : 'Hold: Exit Loop';
+        } else if (loopAction.type === 'loop_out') {
+          poseNameLabel = trRes.isLatched && !trRes.hasFired ? 'Looping' : 'Loop Out';
+        } else {
+          poseNameLabel = trRes.isLatched && !trRes.hasFired ? 'Loop In Set' : 'Loop In';
+        }
+        triggerProgress = trRes.progress;
+        triggerState = trRes.hasFired
+          ? 'fired'
+          : trRes.isLatched
+          ? 'latched'
+          : trRes.action !== null || trRes.progress > 0
+          ? 'holding'
+          : 'idle';
+        if (trRes.hasFired) {
+          const deckNode = audioEngine.getDeck(deckId);
+          const pos = deckNode ? deckNode.getCurrentPosition() : deckState.currentPositionSec;
+          if (loopAction.type === 'loop_in') {
+            appStore.setDeckLoopIn(deckId, pos);
+          } else if (loopAction.type === 'loop_out') {
+            appStore.setDeckLoopOut(deckId, pos);
+          } else {
+            appStore.clearDeckLoop(deckId);
+          }
+        }
+      }
     } else {
       // No trigger pose active
       trigger.update(false, { type: 'play_pause', deckId }, now, 0, hand.isInRestZone);

@@ -56,7 +56,7 @@ describe('Tutorial UI & Integration', () => {
     );
 
     expect(card.hidden).toBe(false);
-    expect(container.querySelector('#tutorial-step-counter')?.textContent).toBe('01 / 14');
+    expect(container.querySelector('#tutorial-step-counter')?.textContent).toBe('01 / 17');
     expect(container.querySelector('#tutorial-step-title')?.textContent).toBe(
       tutorialMod.TUTORIAL_STEPS[0].title
     );

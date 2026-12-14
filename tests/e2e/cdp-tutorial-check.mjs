@@ -441,6 +441,16 @@ const PAGE_BOOTSTRAP_SCRIPT = `(() => {
         thumb3 = { x: pinkyTipOverride.x, y: pinkyTipOverride.y + (pinchDist + 0.25) * s };
         thumb4 = { x: pinkyTipOverride.x, y: pinkyTipOverride.y + pinchDist * s };
         break;
+      case 'shaka':
+        indexR = curlR;
+        middleR = curlR;
+        ringR = curlR;
+        pinkyR = extR;
+        thumb1 = { x: 0.32 * s, y: -0.25 * s };
+        thumb2 = { x: 0.56 * s, y: -0.50 * s };
+        thumb3 = { x: 0.78 * s, y: -0.72 * s };
+        thumb4 = { x: 0.96 * s, y: -0.88 * s };
+        break;
       case 'point':
         indexR = extR;
         middleR = curlR;
@@ -614,7 +624,8 @@ const CALIBRATION_POSES = [
   'pinch_index',
   'pinch_middle',
   'pinch_ring',
-  'pinch_pinky'
+  'pinch_pinky',
+  'shaka'
 ];
 
 async function runSetupAndNineStepCalibration(cdp, previewUrl, wavA, wavB) {
@@ -961,7 +972,7 @@ async function run() {
       };
     })()`);
 
-    assert(flow2Audit.counter === '01 / 14', `Expected step counter 01 / 14, got ${flow2Audit.counter}`);
+    assert(flow2Audit.counter === '01 / 17', `Expected step counter 01 / 17, got ${flow2Audit.counter}`);
     assert(
       Math.abs(parseFloat(flow2Audit.bpmA) - 124) <= 0.1 &&
         Math.abs(parseFloat(flow2Audit.bpmB) - 120) <= 0.1,
@@ -1022,7 +1033,7 @@ async function run() {
       if (poll.matchText.includes('Matched')) {
         sawMatched = true;
       }
-      if (poll.counter === '02 / 14') {
+      if (poll.counter === '02 / 17') {
         step2Reached = true;
         if (!sawMatched) {
           // Allow 15 Hz MatchReadoutUI interval (66.6ms) to tick once
@@ -1038,7 +1049,7 @@ async function run() {
     }
 
     assert(sawMatched, 'Step 1: #match-readout did not show "Matched" after matching Deck B tempo');
-    assert(step2Reached, 'Step 1: #tutorial-step-counter did not advance to 02 / 14');
+    assert(step2Reached, 'Step 1: #tutorial-step-counter did not advance to 02 / 17');
 
     // Release peace grab and wait past POST_GRAB_GUARD_MS (700 ms) + HAND_LOST_TIMEOUT_MS (250 ms)
     await cdp.evalJs(`window.__deckhandCdpTest.injectLandmarks([])`);
@@ -1051,19 +1062,19 @@ async function run() {
     })()`);
 
     await cdp.waitFor(
-      `(() => document.querySelector('#tutorial-step-counter')?.textContent?.trim() === '03 / 14')()`,
+      `(() => document.querySelector('#tutorial-step-counter')?.textContent?.trim() === '03 / 17')()`,
       5000,
       40,
-      'Step 2 thumbs_up -> 03 / 14'
+      'Step 2 thumbs_up -> 03 / 17'
     );
 
-    // Skip Step: 03 / 14 -> 04 / 14
+    // Skip Step: 03 / 17 -> 04 / 17
     await cdp.evalJs(`document.querySelector('#btn-tutorial-skip').click()`);
     await cdp.waitFor(
-      `(() => document.querySelector('#tutorial-step-counter')?.textContent?.trim() === '04 / 14')()`,
+      `(() => document.querySelector('#tutorial-step-counter')?.textContent?.trim() === '04 / 17')()`,
       5000,
       40,
-      'Skip Step -> 04 / 14'
+      'Skip Step -> 04 / 17'
     );
 
     // Exit Tutorial -> card hidden & user WAV filenames restored
@@ -1105,14 +1116,14 @@ async function run() {
           card &&
           card.hidden === false &&
           getComputedStyle(card).display !== 'none' &&
-          counter === '01 / 14' &&
+          counter === '01 / 17' &&
           bpmA &&
           bpmB
         );
       })()`,
       10000,
       50,
-      'Start Tutorial from Calibration Done -> Stage Tutorial 01 / 14'
+      'Start Tutorial from Calibration Done -> Stage Tutorial 01 / 17'
     );
 
     // =========================================================================

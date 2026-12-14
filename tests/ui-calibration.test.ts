@@ -147,7 +147,7 @@ describe('CalibrationModal (F8)', () => {
     modal.processFrame(harness.makeHandPose('fist'), now, 640, 360);
 
     expect(document.getElementById('btn-calibration-close')).toBe(closeBtnBefore);
-    expect(document.getElementById('calibration-step-counter')?.textContent).toContain('Step 2 of 9');
+    expect(document.getElementById('calibration-step-counter')?.textContent).toContain('Step 2 of 10');
 
     // Complete remaining steps
     for (const stepId of harness.getStepIds(calMod.CALIBRATION_STEPS).slice(1)) {

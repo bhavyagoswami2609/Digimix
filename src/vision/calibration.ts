@@ -21,6 +21,7 @@ export interface HandCalibrationProfile {
     ring: number;
     pinky: number;
   };
+  shakaThumbDist?: number;
   calibratedAt?: number;
 }
 
@@ -41,7 +42,8 @@ export const DEFAULT_CALIBRATION_PROFILE: HandCalibrationProfile = {
     middle: POSE_CONFIG.PINCH_ENGAGE_DISTANCE,
     ring: POSE_CONFIG.PINCH_ENGAGE_DISTANCE,
     pinky: POSE_CONFIG.PINCH_ENGAGE_DISTANCE
-  }
+  },
+  shakaThumbDist: POSE_CONFIG.SHAKA_THUMB_DIST
 };
 
 const STORAGE_KEY = 'deckhand_hand_calibration_v1';
@@ -154,6 +156,12 @@ export function sanitizeCalibrationProfile(
     0.65
   );
 
+  const shakaThumbDist = clamp(
+    finiteNumber(raw.shakaThumbDist, DEFAULT_CALIBRATION_PROFILE.shakaThumbDist ?? POSE_CONFIG.SHAKA_THUMB_DIST),
+    0.40,
+    0.85
+  );
+
   const hasKnownNumeric =
     typeof raw.extendedRatio === 'number' ||
     typeof raw.curledRatio === 'number' ||
@@ -184,6 +192,7 @@ export function sanitizeCalibrationProfile(
     pinchEngageDist,
     pinchReleaseDist,
     pinchEngageByFinger,
+    shakaThumbDist,
     ...(calibratedAt !== undefined ? { calibratedAt } : {})
   };
 }
@@ -327,6 +336,7 @@ export type CalibrationStepId =
   | 'pinch_middle'
   | 'pinch_ring'
   | 'pinch_pinky'
+  | 'shaka'
   | 'done';
 
 export interface CalibrationStepConfig {
@@ -400,6 +410,13 @@ export const CALIBRATION_STEPS: CalibrationStepConfig[] = [
     instruction: 'Touch your thumb tip to your pinky fingertip with others open.',
     hint: 'Calibrates Treble EQ pinch distance.',
     icon: ''
+  },
+  {
+    id: 'shaka',
+    title: 'Shaka (Loop)',
+    instruction: 'Make a fist with your thumb and pinky extended wide.',
+    hint: 'Calibrates Loop In / Out / Hold Exit.',
+    icon: '🤙'
   }
 ];
 
@@ -560,6 +577,7 @@ export class CalibrationSession {
     spidermanInward: Array<{ dist: number; lat: number }>;
     spidermanOutward: Array<{ dist: number; lat: number }>;
     pinchByFinger: Record<PinchFingerKey, number[]>;
+    shaka: number[];
   } = {
     openR: [],
     fistR: [],
@@ -571,7 +589,8 @@ export class CalibrationSession {
       middle: [],
       ring: [],
       pinky: []
-    }
+    },
+    shaka: []
   };
 
   private stepCooldownUntil = 0;
@@ -608,7 +627,8 @@ export class CalibrationSession {
         middle: [],
         ring: [],
         pinky: []
-      }
+      },
+      shaka: []
     };
   }
 
@@ -781,6 +801,23 @@ export class CalibrationSession {
         }
         break;
       }
+      case 'shaka': {
+        if (fingerRatios.pinky <= 1.38) {
+          coaching = 'Extend your pinky finger straight out';
+        } else if (
+          fingerRatios.index >= 1.38 ||
+          fingerRatios.middle >= 1.38 ||
+          fingerRatios.ring >= 1.38
+        ) {
+          coaching = 'Curl index, middle, and ring fingers into your palm';
+        } else if (thumbMidBaseDist < 0.45) {
+          coaching = 'Extend your thumb wide away from your palm';
+        } else {
+          this.collectedSamples.shaka.push(thumbMidBaseDist);
+          accepted = true;
+        }
+        break;
+      }
     }
 
     if (accepted) {
@@ -911,6 +948,12 @@ export class CalibrationSession {
     const maxFingerEngage = Math.max(pinchEngage, ...Object.values(pinchEngageByFinger));
     const pinchRelease = Math.max(pinchEngage + 0.17, maxFingerEngage + 0.14);
 
+    let shakaThumbDist = DEFAULT_CALIBRATION_PROFILE.shakaThumbDist ?? POSE_CONFIG.SHAKA_THUMB_DIST;
+    if (this.collectedSamples.shaka.length > 0) {
+      const avg = this.collectedSamples.shaka.reduce((a, b) => a + b, 0) / this.collectedSamples.shaka.length;
+      shakaThumbDist = clamp(avg * 0.72, 0.44, 0.78);
+    }
+
     const profile: HandCalibrationProfile = {
       isCalibrated: true,
       extendedRatio: Number(extRatio.toFixed(2)),
@@ -924,6 +967,7 @@ export class CalibrationSession {
       pinchEngageDist: Number(pinchEngage.toFixed(2)),
       pinchReleaseDist: Number(pinchRelease.toFixed(2)),
       pinchEngageByFinger,
+      shakaThumbDist: Number(shakaThumbDist.toFixed(2)),
       calibratedAt: Date.now()
     };
 

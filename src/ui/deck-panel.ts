@@ -171,16 +171,30 @@ export class DeckPanelUI {
 
     const state = appStore.getState().decks[this.deckId];
     const hotCueProgress = (state.hotCueSec !== null && duration > 0) ? state.hotCueSec / duration : null;
+    const loopRegion = state.loopInSec !== null
+      ? {
+          inSec: state.loopInSec,
+          outSec: state.loopOutSec !== null ? state.loopOutSec : Math.max(state.loopInSec, currentPos),
+          active: state.loopActive
+        }
+      : null;
+    const loopProgress = loopRegion && duration > 0
+      ? {
+          inP: loopRegion.inSec / duration,
+          outP: loopRegion.outSec / duration,
+          active: loopRegion.active
+        }
+      : null;
 
     // Draw overview waveform
-    drawOverviewWaveform(this.overviewCanvas, peaks, progress, this.deckColor, hotCueProgress);
+    drawOverviewWaveform(this.overviewCanvas, peaks, progress, this.deckColor, hotCueProgress, loopProgress);
 
     // Draw beat view waveform (~8s window)
     const beatLines = state.baseBpm
       ? getVisibleBeatLines(currentPos, 8.0, state.baseBpm, state.firstBeatOffsetSec)
       : [];
 
-    drawBeatViewWaveform(this.beatviewCanvas, buffer, currentPos, 8.0, beatLines, this.deckColor, state.hotCueSec);
+    drawBeatViewWaveform(this.beatviewCanvas, buffer, currentPos, 8.0, beatLines, this.deckColor, state.hotCueSec, loopRegion);
   }
 
   update(deckState: DeckState) {

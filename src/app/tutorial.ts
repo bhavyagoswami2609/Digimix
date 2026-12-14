@@ -24,6 +24,9 @@ export type TutorialStepId =
   | 'crossfader'
   | 'set_hotcue'
   | 'jump_hotcue'
+  | 'loop_in'
+  | 'loop_out'
+  | 'loop_exit'
   | 'gestures_menu';
 
 export interface TutorialStepDef {
@@ -165,6 +168,33 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
   {
     index: 13,
     stepNumber: 14,
+    id: 'loop_in',
+    title: 'Loop In',
+    gesture: 'Shaka sign (thumb + pinky out)',
+    instruction: 'Show the Shaka sign (thumb and pinky extended) to mark Loop In. The track highlights as it moves.',
+    hint: 'Works whether paused or playing.'
+  },
+  {
+    index: 14,
+    stepNumber: 15,
+    id: 'loop_out',
+    title: 'Loop Out',
+    gesture: 'Shaka sign again',
+    instruction: 'Show Shaka again after a few beats to close the loop and start looping.',
+    hint: 'Drop to rest briefly, then show Shaka again.'
+  },
+  {
+    index: 15,
+    stepNumber: 16,
+    id: 'loop_exit',
+    title: 'Exit Loop',
+    gesture: 'Hold Shaka sign (~0.6 s)',
+    instruction: 'While looping, hold the Shaka sign until the hold bar fills to exit the loop.',
+    hint: 'Holding prevents accidental loop exits.'
+  },
+  {
+    index: 16,
+    stepNumber: 17,
     id: 'gestures_menu',
     title: 'Gestures Menu',
     gesture: 'Both open palms in upper frame (1.2 s)',
@@ -566,6 +596,33 @@ export class TutorialController {
         }
         break;
       }
+      case 'loop_in': {
+        for (const id of ['A', 'B'] as const) {
+          this.engine.getDeck(id)?.clearLoopRegion();
+          this.store.clearDeckLoop(id);
+        }
+        break;
+      }
+      case 'loop_out': {
+        const state = this.store.getState();
+        if (state.decks.A.loopInSec === null && state.decks.B.loopInSec === null) {
+          this.seekDeckSafely('A', 1.0);
+          this.store.setDeckLoopIn('A', 1.0);
+          this.store.setTransportPlaying('A', true);
+          this.engine.getDeck('A')?.play();
+        }
+        break;
+      }
+      case 'loop_exit': {
+        const state = this.store.getState();
+        if (!state.decks.A.loopActive && !state.decks.B.loopActive) {
+          const inSec = state.decks.A.loopInSec ?? 1.0;
+          const outSec = Math.max(inSec + 2.0, state.decks.A.currentPositionSec);
+          this.store.setDeckLoopIn('A', inSec);
+          this.store.setDeckLoopOut('A', outSec);
+        }
+        break;
+      }
       case 'gestures_menu': {
         this.store.setGesturesOverlay(false);
         break;
@@ -720,6 +777,18 @@ export class TutorialController {
           state.decks.A.hotCueAction === 'jump' ||
           state.decks.B.hotCueAction === 'jump'
         );
+      }
+
+      case 'loop_in': {
+        return state.decks.A.loopInSec !== null || state.decks.B.loopInSec !== null;
+      }
+
+      case 'loop_out': {
+        return state.decks.A.loopActive || state.decks.B.loopActive;
+      }
+
+      case 'loop_exit': {
+        return !state.decks.A.loopActive && !state.decks.B.loopActive;
       }
 
       case 'gestures_menu': {

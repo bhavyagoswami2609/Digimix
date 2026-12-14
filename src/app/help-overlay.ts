@@ -12,6 +12,7 @@ const PARAM_TO_GESTURE: Record<string, string> = {
   'PLAY/PAUSE': 'Play_Pause',
   RESTART: 'Restart',
   CUE: 'Cue_Paused',
+  LOOP: 'Loop',
   RESET: 'Reset'
 };
 
@@ -25,6 +26,7 @@ const VALID_GESTURE_ATTRS = new Set([
   'Play_Pause',
   'Set_HotCue',
   'Jump_HotCue',
+  'Loop',
   'Restart',
   'Cue_Paused',
   'Reset',
@@ -114,6 +116,11 @@ export class HelpGesturesOverlay {
               <td>Jump to Hot Cue</td>
               <td>Spider-Man sign (index &amp; pinky up, thumb pointed outward)</td>
               <td>Jumps to Hot Cue 1 and plays</td>
+            </tr>
+            <tr data-gesture="Loop">
+              <td>Loop (In / Out / Exit)</td>
+              <td>Shaka sign (thumb &amp; pinky out)</td>
+              <td>Tap once for Loop In, again for Loop Out; hold ~0.6 s to exit</td>
             </tr>
             <tr data-gesture="Restart">
               <td>Restart</td>
