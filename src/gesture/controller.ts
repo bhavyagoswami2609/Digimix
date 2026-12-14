@@ -6,6 +6,7 @@ import { GrabController, ControlledTarget } from './grab.ts';
 import { TriggerDetector } from './triggers.ts';
 import { eqCurve, tempoCurve } from '../audio/curves.ts';
 import { audioEngine } from '../audio/engine.ts';
+import { snapToNearestBeat } from '../audio/beatgrid.ts';
 
 export interface HandGestureVisualState {
   handId: number;
@@ -517,7 +518,13 @@ export class GestureController {
           if (!deckState.isPlaying) {
             appStore.setTransportPlaying(deckId, true);
           }
-          appStore.setDeckLoopIn(deckId, pos);
+          const lagSec = Math.max(CONTROL_CONFIG.LOOP_REACTION_LAG_SEC, audioEngine.getSystemLagSec());
+          const snappedIn = snapToNearestBeat(
+            Math.max(0, pos - lagSec),
+            deckState.baseBpm,
+            deckState.firstBeatOffsetSec
+          );
+          appStore.setDeckLoopIn(deckId, snappedIn);
           this.handHoldingLoopInDeck.set(hand.id, deckId);
           poseNameLabel = 'Loop In (Hold)';
           triggerProgress = 1;
@@ -677,7 +684,19 @@ export class GestureController {
     if (deckState.loopInSec !== null && !deckState.loopActive) {
       const deckNode = audioEngine.getDeck(loopDeckId);
       const pos = deckNode ? deckNode.getCurrentPosition() : deckState.currentPositionSec;
-      appStore.setDeckLoopOut(loopDeckId, pos);
+      const lagSec = Math.max(CONTROL_CONFIG.LOOP_REACTION_LAG_SEC, audioEngine.getSystemLagSec());
+      let snappedOut = snapToNearestBeat(
+        Math.max(0, pos - lagSec),
+        deckState.baseBpm,
+        deckState.firstBeatOffsetSec
+      );
+      if (deckState.baseBpm && deckState.baseBpm > 0) {
+        const beatLen = 60 / deckState.baseBpm;
+        if (snappedOut <= deckState.loopInSec + beatLen * 0.25) {
+          snappedOut = deckState.loopInSec + beatLen;
+        }
+      }
+      appStore.setDeckLoopOut(loopDeckId, snappedOut);
     }
   }
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calculateBeatLengthSec, calculateBeatPhase, getVisibleBeatLines } from '../src/audio/beatgrid.ts';
+import { calculateBeatLengthSec, calculateBeatPhase, getVisibleBeatLines, snapToNearestBeat } from '../src/audio/beatgrid.ts';
 import { computeSmartSyncTempo, computeBeatAlignment, computeMatchReadout } from '../src/audio/sync.ts';
 
 describe('Beatgrid and Phase', () => {
@@ -90,5 +90,16 @@ describe('Hot Cue Latency Compensation', () => {
     }
 
     expect(pos).toBeCloseTo(2.0, 3);
+  });
+
+  it('snaps loop in/out to nearest beat after 0.20s reaction lag compensation', () => {
+    // At 120 BPM (0.5s/beat), user hears beat 4 (2.0s) and reacts 0.24s later (2.24s).
+    // Subtracting 0.20s lag gives 2.04s, which snaps cleanly to 2.0s.
+    const snappedIn = snapToNearestBeat(Math.max(0, 2.24 - 0.20), 120, 0);
+    expect(snappedIn).toBeCloseTo(2.0, 5);
+
+    // User drops Shaka 0.22s after beat 8 (4.0s) -> 4.22 - 0.20 = 4.02 -> snaps to 4.0s.
+    const snappedOut = snapToNearestBeat(Math.max(0, 4.22 - 0.20), 120, 0);
+    expect(snappedOut).toBeCloseTo(4.0, 5);
   });
 });

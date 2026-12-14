@@ -60,3 +60,16 @@ export function getVisibleBeatLines(
 
   return lines;
 }
+
+export function snapToNearestBeat(
+  posSec: number,
+  baseBpm: number | null,
+  firstBeatOffsetSec = 0
+): number {
+  const clamped = Math.max(0, posSec);
+  if (!baseBpm || baseBpm <= 0) return clamped;
+  const beatLength = calculateBeatLengthSec(baseBpm);
+  if (beatLength <= 0) return clamped;
+  const beatIndex = Math.round((clamped - firstBeatOffsetSec) / beatLength);
+  return Math.max(0, firstBeatOffsetSec + beatIndex * beatLength);
+}
