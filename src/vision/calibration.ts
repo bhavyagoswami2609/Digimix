@@ -802,7 +802,7 @@ export class CalibrationSession {
         break;
       }
       case 'shaka': {
-        if (fingerRatios.pinky <= 1.38) {
+        if (fingerRatios.pinky <= 1.34) {
           coaching = 'Extend your pinky finger straight out';
         } else if (
           fingerRatios.index >= 1.38 ||
@@ -810,10 +810,10 @@ export class CalibrationSession {
           fingerRatios.ring >= 1.38
         ) {
           coaching = 'Curl index, middle, and ring fingers into your palm';
-        } else if (thumbMidBaseDist < 0.45) {
+        } else if (thumbMidBaseDist < 0.38 && thumbExtensionRatio < 0.36) {
           coaching = 'Extend your thumb wide away from your palm';
         } else {
-          this.collectedSamples.shaka.push(thumbMidBaseDist);
+          this.collectedSamples.shaka.push(Math.max(thumbMidBaseDist, thumbExtensionRatio));
           accepted = true;
         }
         break;

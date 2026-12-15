@@ -242,14 +242,17 @@ export function classifyInstantPose(
   const shakaThumbThresh = profile.shakaThumbDist ?? POSE_CONFIG.SHAKA_THUMB_DIST;
 
   // 3b. Shaka (Loop):
-  // Index, middle, ring strictly curled; pinky extended; thumb extended out from palm & away from pinky tip.
+  // Index, middle, ring curled; pinky clearly extended (tolerant to hand tilt/left-right foreshortening);
+  // thumb extended out from palm & away from pinky tip.
+  const shakaPinkyExtended = rPinky >= Math.max(curlThreshold + 0.10, extThreshold * 0.88);
+  const shakaThumbOut = thumbFromMidBase >= Math.min(shakaThumbThresh, 0.44) || thumbExt >= 0.36;
   if (
     curlIndex &&
     curlMiddle &&
     curlRing &&
-    extPinky &&
+    shakaPinkyExtended &&
     dPinky > releaseThreshold &&
-    thumbFromMidBase >= shakaThumbThresh
+    shakaThumbOut
   ) {
     return 'shaka';
   }

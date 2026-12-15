@@ -72,7 +72,7 @@ export class HandOverlayRenderer {
     }
 
     for (const hand of hands) {
-      const lms = hand.rawLandmarks;
+      const lms = hand.visualLandmarks ?? hand.rawLandmarks;
       if (!lms || lms.length < 21) continue;
 
       for (let i = 0; i < 21; i++) {

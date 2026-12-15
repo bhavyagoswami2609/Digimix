@@ -34,7 +34,9 @@ export class GestureController {
   private handPostGrabGuardUntil: Map<number, number> = new Map();
   // Shaka loop gesture state: hold-to-define (down = Loop In, drop = Loop Out) & tap-to-exit latch
   private handHoldingLoopInDeck: Map<number, DeckId> = new Map();
+  private handLoopDropSince: Map<number, number> = new Map();
   private handLoopExitLatched: Set<number> = new Set();
+  private readonly loopDropConfirmMs = 180;
 
   // Help gesture tracking
   private helpHoldStartTime = 0;
@@ -123,7 +125,8 @@ export class GestureController {
       }
 
       // Update debounced pose
-      const pose = detector.update(hand.rawLandmarks, currentPinch, videoWidth, videoHeight);
+      const poseLandmarks = hand.smoothedLandmarks ?? hand.rawLandmarks;
+      const pose = detector.update(poseLandmarks, currentPinch, videoWidth, videoHeight);
 
       // Process gesture
       const visual = this.handleHandPose(
@@ -171,7 +174,8 @@ export class GestureController {
       pose === 'none' &&
       (!existingGrab || existingGrab.target.type === 'crossfader' || existingGrab.target.control === 'tempo')
     ) {
-      const instant = classifyInstantPose(hand.rawLandmarks, null, videoWidth, videoHeight);
+      const poseLandmarks = hand.smoothedLandmarks ?? hand.rawLandmarks;
+      const instant = classifyInstantPose(poseLandmarks, null, videoWidth, videoHeight);
       if (instant === 'point' || instant === 'peace') {
         effectivePose = instant;
       }
@@ -231,7 +235,7 @@ export class GestureController {
     const deckId = target && target.type === 'deck' ? target.deckId : hand.deckId;
 
     // Compute wrist screen position for pose chip
-    const wristRaw = hand.rawLandmarks[0];
+    const wristRaw = (hand.visualLandmarks ?? hand.rawLandmarks)[0];
     const mirroredWristX = 1 - wristRaw.x;
     const containerAspect = stageWidth / stageHeight;
     const videoAspect = videoWidth / videoHeight;
@@ -249,10 +253,25 @@ export class GestureController {
     const wristScreenX = mirroredWristX * rw + ox;
     const wristScreenY = wristRaw.y * rh + oy;
 
-    // If this hand was holding Shaka to define a loop and switched/dropped/grabbed, close the loop
+    // Debounced Loop-Out close: brief orientation/tracker flickers won't cut a loop early
+    if (this.handHoldingLoopInDeck.has(hand.id)) {
+      if (effectivePose === 'shaka' && target === null) {
+        this.handLoopDropSince.delete(hand.id);
+      } else if (target !== null || effectivePose === 'open' || effectivePose === 'fist') {
+        this.finishLoopInForHand(hand.id, now);
+      } else {
+        const dropSince = this.handLoopDropSince.get(hand.id);
+        if (dropSince === undefined) {
+          this.handLoopDropSince.set(hand.id, now);
+        } else if (now - dropSince >= this.loopDropConfirmMs) {
+          this.finishLoopInForHand(hand.id, now);
+        }
+      }
+    }
     if (effectivePose !== 'shaka' || target !== null) {
-      this.finishLoopInForHand(hand.id);
-      this.handLoopExitLatched.delete(hand.id);
+      if (this.handLoopExitLatched.delete(hand.id)) {
+        this.armPostGrabGuard(hand.id, now, 350);
+      }
     }
 
     // A. Grabbing poses (Pinch, Peace, Point)
@@ -490,16 +509,16 @@ export class GestureController {
       isGrabActive = false;
       trigger.update(false, { type: 'play_pause', deckId }, now, 0, hand.isInRestZone);
 
-      if (isGuarded) {
-        this.finishLoopInForHand(hand.id);
+      if (this.handLoopExitLatched.has(hand.id)) {
+        poseNameLabel = 'Loop Exited';
+        triggerProgress = 1;
+        triggerState = 'latched';
+      } else if (isGuarded) {
+        this.finishLoopInForHand(hand.id, now);
         this.handLoopExitLatched.delete(hand.id);
         poseNameLabel = 'Guarded';
         triggerProgress = 0;
         triggerState = 'guarded';
-      } else if (this.handLoopExitLatched.has(hand.id)) {
-        poseNameLabel = 'Loop Exited';
-        triggerProgress = 1;
-        triggerState = 'latched';
       } else if (this.handHoldingLoopInDeck.has(hand.id)) {
         poseNameLabel = 'Loop In (Hold)';
         triggerProgress = 1;
@@ -510,7 +529,11 @@ export class GestureController {
         const pos = deckNode ? deckNode.getCurrentPosition() : deckState.currentPositionSec;
         if (deckState.loopActive) {
           appStore.clearDeckLoop(deckId);
+          if (!appStore.getState().decks[deckId].isPlaying) {
+            appStore.setTransportPlaying(deckId, true);
+          }
           this.handLoopExitLatched.add(hand.id);
+          this.armPostGrabGuard(hand.id, now, 350);
           poseNameLabel = 'Loop Exited';
           triggerProgress = 1;
           triggerState = 'fired';
@@ -676,10 +699,14 @@ export class GestureController {
     }
   }
 
-  private finishLoopInForHand(handId: number) {
+  private finishLoopInForHand(handId: number, now?: number) {
+    this.handLoopDropSince.delete(handId);
     const loopDeckId = this.handHoldingLoopInDeck.get(handId);
     if (!loopDeckId) return;
     this.handHoldingLoopInDeck.delete(handId);
+    if (now !== undefined) {
+      this.armPostGrabGuard(handId, now, 350);
+    }
     const deckState = appStore.getState().decks[loopDeckId];
     if (deckState.loopInSec !== null && !deckState.loopActive) {
       const deckNode = audioEngine.getDeck(loopDeckId);
@@ -701,7 +728,7 @@ export class GestureController {
   }
 
   private releaseHand(handId: number, now: number, guardMs: number) {
-    this.finishLoopInForHand(handId);
+    this.finishLoopInForHand(handId, now);
     this.handLoopExitLatched.delete(handId);
     this.handLastSeenTimes.delete(handId);
     this.handDetectors.delete(handId);

@@ -8,6 +8,9 @@ export interface TrackedHand {
   id: number;
   rawLandmarks: NormalizedLandmark[];
   smoothedLandmarks?: NormalizedLandmark[];
+  visualLandmarks?: NormalizedLandmark[];
+  prevRawLandmarks?: NormalizedLandmark[];
+  prevRawTime?: number;
   rawPalmCenter: { x: number; y: number }; // mirrored frame coords [0, 1]
   smoothedPalmCenter: { x: number; y: number }; // mirrored frame coords [0, 1]
   lastSeenTime: number;
@@ -147,7 +150,7 @@ export class TrackerClient {
     try {
       const vw = this.videoEl.videoWidth || 640;
       const vh = this.videoEl.videoHeight || 360;
-      const targetWidth = Math.min(vw, 640);
+      const targetWidth = Math.min(vw, 384);
       const targetHeight = Math.round((targetWidth / vw) * vh);
 
       const bitmap = await createImageBitmap(this.videoEl, {
@@ -220,7 +223,8 @@ export class TrackerClient {
       // Process hands
       const rawHandsLandmarks: NormalizedLandmark[][] = data.landmarks || [];
       const handednessScores: number[] = Array.isArray(data.handednessScores) ? data.handednessScores : [];
-      const visibleHands = this.updateTrackedHands(rawHandsLandmarks, now, handednessScores);
+      const frameLatencyMs = typeof captureTime === 'number' ? Math.max(0, now - captureTime) : 0;
+      const visibleHands = this.updateTrackedHands(rawHandsLandmarks, now, handednessScores, frameLatencyMs);
 
       if (this.onTrackCallback && this.videoEl) {
         this.onTrackCallback(
@@ -264,7 +268,8 @@ export class TrackerClient {
   private updateTrackedHands(
     rawHandsLandmarks: NormalizedLandmark[][],
     now: number,
-    handednessScores: number[] = []
+    handednessScores: number[] = [],
+    frameLatencyMs = 0
   ): TrackedHand[] {
     const tuning = appStore.getState().tuning;
     const restZoneThresholdY = 1.0 - tuning.restZoneHeight;
@@ -387,8 +392,18 @@ export class TrackerClient {
           const sm = lf.filter(lm.x, lm.y, now / 1000);
           return { x: sm.x, y: sm.y, z: lm.z };
         });
-        existing.rawLandmarks = smoothedLms;
+        const visualLandmarks = this.predictVisualLandmarks(
+          newHand.landmarks,
+          existing.prevRawLandmarks,
+          existing.prevRawTime,
+          now,
+          frameLatencyMs
+        );
+        existing.prevRawLandmarks = newHand.landmarks;
+        existing.prevRawTime = now;
+        existing.rawLandmarks = newHand.landmarks;
         existing.smoothedLandmarks = smoothedLms;
+        existing.visualLandmarks = visualLandmarks;
 
         this.persistentHands.set(existing.id, existing);
         matchedThisFrame.push(existing);
@@ -442,8 +457,11 @@ export class TrackerClient {
 
         const newTrackedHand: TrackedHand = {
           id: this.nextHandId++,
-          rawLandmarks: smoothedLms,
+          rawLandmarks: newHand.landmarks,
           smoothedLandmarks: smoothedLms,
+          visualLandmarks: newHand.landmarks,
+          prevRawLandmarks: newHand.landmarks,
+          prevRawTime: now,
           rawPalmCenter: newHand.palmCenter,
           smoothedPalmCenter: smoothed,
           lastSeenTime: now,
@@ -474,6 +492,42 @@ export class TrackerClient {
 
     this.activeVisibleHands = matchedThisFrame;
     return this.activeVisibleHands;
+  }
+
+  private predictVisualLandmarks(
+    current: NormalizedLandmark[],
+    prev: NormalizedLandmark[] | undefined,
+    prevTime: number | undefined,
+    now: number,
+    frameLatencyMs: number
+  ): NormalizedLandmark[] {
+    if (!prev || prev.length !== current.length || prevTime === undefined || frameLatencyMs <= 0) {
+      return current;
+    }
+    const dtSec = (now - prevTime) / 1000;
+    if (dtSec < 0.005 || dtSec > 0.25) {
+      return current;
+    }
+    const leadSec = Math.min(0.055, frameLatencyMs / 1000) * 0.85;
+    if (leadSec <= 0.002) {
+      return current;
+    }
+
+    return current.map((lm, idx) => {
+      const p = prev[idx];
+      const dx = lm.x - p.x;
+      const dy = lm.y - p.y;
+      if (Math.hypot(dx, dy) < 0.004) {
+        return lm;
+      }
+      const shiftX = Math.max(-0.08, Math.min(0.08, (dx / dtSec) * leadSec));
+      const shiftY = Math.max(-0.08, Math.min(0.08, (dy / dtSec) * leadSec));
+      return {
+        x: Math.max(0, Math.min(1, lm.x + shiftX)),
+        y: Math.max(0, Math.min(1, lm.y + shiftY)),
+        z: lm.z
+      };
+    });
   }
 
   getTrackedHands(): TrackedHand[] {
