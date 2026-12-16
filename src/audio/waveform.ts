@@ -153,12 +153,11 @@ export interface CrossDeckBeatGuide {
 function drawInvertedTriangle(
   ctx: CanvasRenderingContext2D,
   x: number,
-  isDownbeat: boolean,
   color: string,
   filled: boolean
 ) {
-  const halfW = isDownbeat ? 5 : 3.5;
-  const height = isDownbeat ? 7 : 5;
+  const halfW = 7.5;
+  const height = 11;
   const topY = 1;
   ctx.beginPath();
   ctx.moveTo(x - halfW, topY);
@@ -170,7 +169,7 @@ function drawInvertedTriangle(
     ctx.fill();
   } else {
     ctx.strokeStyle = color;
-    ctx.lineWidth = isDownbeat ? 1.8 : 1.4;
+    ctx.lineWidth = 2.4;
     ctx.stroke();
   }
 }
@@ -247,27 +246,28 @@ export function drawBeatViewWaveform(
     }
   }
 
-  // Draw beat grid lines + solid inverted triangles for this deck
+  // Draw beat grid lines + solid inverted triangles on 4-beat bar starts (downbeats)
   for (const line of beatLines) {
     const lineX = ((line.trackTimeSec - startTime) / windowDurationSec) * w;
     if (lineX >= 0 && lineX <= w) {
       if (line.isDownbeat) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
-        ctx.fillRect(Math.floor(lineX) - 1, 8, 2, h - 8);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+        ctx.fillRect(Math.floor(lineX) - 1, 12, 2, h - 12);
+        drawInvertedTriangle(ctx, lineX, deckColor, true);
       } else {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
-        ctx.fillRect(Math.floor(lineX), 6, 1, h - 6);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+        ctx.fillRect(Math.floor(lineX), 8, 1, h - 8);
       }
-      drawInvertedTriangle(ctx, lineX, line.isDownbeat, deckColor, true);
     }
   }
 
-  // Draw other deck's hollow/outline inverted triangles (overlaps solid triangle when beat-matched)
+  // Draw other deck's hollow/outline inverted triangles on 4-beat bar starts (overlaps solid triangle when beat-matched)
   if (crossDeckGuide && crossDeckGuide.realWindowSec > 0) {
     for (const b of crossDeckGuide.beats) {
+      if (!b.isDownbeat) continue;
       const bx = centerX + (b.realOffsetSec / crossDeckGuide.realWindowSec) * w;
       if (bx >= 0 && bx <= w) {
-        drawInvertedTriangle(ctx, bx, b.isDownbeat, crossDeckGuide.color, false);
+        drawInvertedTriangle(ctx, bx, crossDeckGuide.color, false);
       }
     }
   }

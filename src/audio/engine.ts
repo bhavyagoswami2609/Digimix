@@ -4,7 +4,7 @@ import { DeckAudioNode } from './deck.ts';
 import { crossfaderEqualPower } from './curves.ts';
 import { detectBpmAndOffset } from './bpm.ts';
 import { computeBeatAlignment, computeSmartSyncTempo } from './sync.ts';
-import { calculateBeatLengthSec, calculateBeatPhase } from './beatgrid.ts';
+import { calculateBeatLengthSec, calculateBeatPhase, snapPositionToOtherBeatPhase } from './beatgrid.ts';
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -422,6 +422,31 @@ export class AudioEngine {
     } else if (deck.isPlaying !== prevDeck.isPlaying) {
       if (deck.isPlaying) {
         this.ensureStartupRamp();
+        const otherId: 'A' | 'B' = id === 'A' ? 'B' : 'A';
+        const otherNode = otherId === 'A' ? this.deckA : this.deckB;
+        const otherDeck = appStore.getState().decks[otherId];
+        if (
+          !deck.loopActive &&
+          otherNode &&
+          otherDeck?.isPlaying &&
+          deck.baseBpm &&
+          otherDeck.baseBpm
+        ) {
+          const bpmThis = deck.baseBpm * node.getActualPlaybackRate();
+          const bpmOther = otherDeck.baseBpm * otherNode.getActualPlaybackRate();
+          if (Math.abs(bpmThis - bpmOther) <= 1.0) {
+            const snappedPos = snapPositionToOtherBeatPhase(
+              node.getCurrentPosition(),
+              deck.baseBpm,
+              deck.firstBeatOffsetSec,
+              otherNode.getCurrentPosition(),
+              otherDeck.baseBpm,
+              otherDeck.firstBeatOffsetSec
+            );
+            node.seek(snappedPos);
+            appStore.setDeckPosition(id, snappedPos);
+          }
+        }
         node.play();
       } else {
         node.pause();

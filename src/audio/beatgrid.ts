@@ -73,3 +73,31 @@ export function snapToNearestBeat(
   const beatIndex = Math.round((clamped - firstBeatOffsetSec) / beatLength);
   return Math.max(0, firstBeatOffsetSec + beatIndex * beatLength);
 }
+
+/**
+ * Shifts `posSec` by at most +/- 0.5 beat so its beat phase matches `otherPosSec`'s beat phase.
+ * Since each beat is 1/4 of a 4-beat bar, matching beat phase aligns playback to
+ * start, 1/4, 1/2, 3/4, or next bar boundary of the playing deck.
+ */
+export function snapPositionToOtherBeatPhase(
+  posSec: number,
+  baseBpm: number,
+  firstBeatOffsetSec: number,
+  otherPosSec: number,
+  otherBaseBpm: number,
+  otherFirstBeatOffsetSec: number
+): number {
+  if (baseBpm <= 0 || otherBaseBpm <= 0) return Math.max(0, posSec);
+  const beatLen = calculateBeatLengthSec(baseBpm);
+  if (beatLen <= 0) return Math.max(0, posSec);
+
+  const otherPhase = calculateBeatPhase(otherPosSec, otherBaseBpm, otherFirstBeatOffsetSec);
+  const thisPhase = calculateBeatPhase(posSec, baseBpm, firstBeatOffsetSec);
+
+  let phaseDiff = otherPhase - thisPhase;
+  if (phaseDiff > 0.5) phaseDiff -= 1;
+  if (phaseDiff < -0.5) phaseDiff += 1;
+
+  const shifted = posSec + phaseDiff * beatLen;
+  return shifted >= 0 ? shifted : shifted + beatLen;
+}

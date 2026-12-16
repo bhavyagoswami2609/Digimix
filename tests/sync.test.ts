@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calculateBeatLengthSec, calculateBeatPhase, getVisibleBeatLines, snapToNearestBeat } from '../src/audio/beatgrid.ts';
+import { calculateBeatLengthSec, calculateBeatPhase, getVisibleBeatLines, snapToNearestBeat, snapPositionToOtherBeatPhase } from '../src/audio/beatgrid.ts';
 import { computeSmartSyncTempo, computeBeatAlignment, computeMatchReadout } from '../src/audio/sync.ts';
 
 describe('Beatgrid and Phase', () => {
@@ -101,5 +101,13 @@ describe('Hot Cue Latency Compensation', () => {
     // User drops Shaka 0.22s after beat 8 (4.0s) -> 4.22 - 0.20 = 4.02 -> snaps to 4.0s.
     const snappedOut = snapToNearestBeat(Math.max(0, 4.22 - 0.20), 120, 0);
     expect(snappedOut).toBeCloseTo(4.0, 5);
+  });
+
+  it('snaps playback start position to match playing deck beat phase when tempos are matched', () => {
+    // Both decks at 120 BPM (0.5s/beat). Deck B is at 2.15s (beat phase 0.30).
+    // Deck A is cued at 1.00s (beat phase 0.00). Snapping Deck A aligns phase to 0.30 -> 1.15s.
+    const snapped = snapPositionToOtherBeatPhase(1.0, 120, 0, 2.15, 120, 0);
+    expect(snapped).toBeCloseTo(1.15, 5);
+    expect(calculateBeatPhase(snapped, 120, 0)).toBeCloseTo(calculateBeatPhase(2.15, 120, 0), 5);
   });
 });
