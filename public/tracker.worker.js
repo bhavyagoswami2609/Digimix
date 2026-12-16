@@ -2,6 +2,7 @@
 
 let landmarker = null;
 let isReady = false;
+let lastTimestampMs = 0;
 
 async function initLandmarker() {
   try {
@@ -57,7 +58,9 @@ self.onmessage = (e) => {
 
   const { bitmap, timestamp, captureTime } = data;
   try {
-    const result = landmarker.detectForVideo(bitmap, Math.round(timestamp));
+    const safeTimestampMs = Math.max(lastTimestampMs + 1, Math.round(timestamp));
+    lastTimestampMs = safeTimestampMs;
+    const result = landmarker.detectForVideo(bitmap, safeTimestampMs);
     bitmap.close();
 
     const handednessScores = (result.handedness || []).map((cats) =>

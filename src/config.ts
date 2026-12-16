@@ -41,8 +41,8 @@ export const VISION_CONFIG = {
   DEADBAND_LEFT: 0.47,
   DEADBAND_RIGHT: 0.53,
   ONE_EURO_DEFAULTS: {
-    MIN_CUTOFF: 2.8,
-    BETA: 35,
+    MIN_CUTOFF: 1.6,
+    BETA: 30,
     D_CUTOFF: 1.0
   },
   HAND_VALIDATION: {

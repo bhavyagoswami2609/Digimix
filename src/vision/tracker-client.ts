@@ -9,6 +9,7 @@ export interface TrackedHand {
   rawLandmarks: NormalizedLandmark[];
   smoothedLandmarks?: NormalizedLandmark[];
   visualLandmarks?: NormalizedLandmark[];
+  prevSmoothedLandmarks?: NormalizedLandmark[];
   prevRawLandmarks?: NormalizedLandmark[];
   prevRawTime?: number;
   rawPalmCenter: { x: number; y: number }; // mirrored frame coords [0, 1]
@@ -150,7 +151,7 @@ export class TrackerClient {
     try {
       const vw = this.videoEl.videoWidth || 640;
       const vh = this.videoEl.videoHeight || 360;
-      const targetWidth = Math.min(vw, 384);
+      const targetWidth = Math.min(vw, 416);
       const targetHeight = Math.round((targetWidth / vw) * vh);
 
       const bitmap = await createImageBitmap(this.videoEl, {
@@ -393,12 +394,13 @@ export class TrackerClient {
           return { x: sm.x, y: sm.y, z: lm.z };
         });
         const visualLandmarks = this.predictVisualLandmarks(
-          newHand.landmarks,
-          existing.prevRawLandmarks,
+          smoothedLms,
+          existing.prevSmoothedLandmarks,
           existing.prevRawTime,
           now,
           frameLatencyMs
         );
+        existing.prevSmoothedLandmarks = smoothedLms;
         existing.prevRawLandmarks = newHand.landmarks;
         existing.prevRawTime = now;
         existing.rawLandmarks = newHand.landmarks;
@@ -459,7 +461,8 @@ export class TrackerClient {
           id: this.nextHandId++,
           rawLandmarks: newHand.landmarks,
           smoothedLandmarks: smoothedLms,
-          visualLandmarks: newHand.landmarks,
+          visualLandmarks: smoothedLms,
+          prevSmoothedLandmarks: smoothedLms,
           prevRawLandmarks: newHand.landmarks,
           prevRawTime: now,
           rawPalmCenter: newHand.palmCenter,
@@ -508,7 +511,7 @@ export class TrackerClient {
     if (dtSec < 0.005 || dtSec > 0.25) {
       return current;
     }
-    const leadSec = Math.min(0.055, frameLatencyMs / 1000) * 0.85;
+    const leadSec = Math.min(0.055, frameLatencyMs / 1000) * 0.90;
     if (leadSec <= 0.002) {
       return current;
     }
@@ -517,7 +520,7 @@ export class TrackerClient {
       const p = prev[idx];
       const dx = lm.x - p.x;
       const dy = lm.y - p.y;
-      if (Math.hypot(dx, dy) < 0.004) {
+      if (Math.hypot(dx, dy) < 0.0025) {
         return lm;
       }
       const shiftX = Math.max(-0.08, Math.min(0.08, (dx / dtSec) * leadSec));
