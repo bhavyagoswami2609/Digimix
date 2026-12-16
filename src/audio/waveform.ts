@@ -144,15 +144,47 @@ export function drawOverviewWaveform(
   }
 }
 
+export interface CrossDeckBeatGuide {
+  color: string;
+  realWindowSec: number;
+  beats: Array<{ realOffsetSec: number; isDownbeat: boolean }>;
+}
+
+function drawInvertedTriangle(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  isDownbeat: boolean,
+  color: string,
+  filled: boolean
+) {
+  const halfW = isDownbeat ? 5 : 3.5;
+  const height = isDownbeat ? 7 : 5;
+  const topY = 1;
+  ctx.beginPath();
+  ctx.moveTo(x - halfW, topY);
+  ctx.lineTo(x + halfW, topY);
+  ctx.lineTo(x, topY + height);
+  ctx.closePath();
+  if (filled) {
+    ctx.fillStyle = color;
+    ctx.fill();
+  } else {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = isDownbeat ? 1.8 : 1.4;
+    ctx.stroke();
+  }
+}
+
 export function drawBeatViewWaveform(
   canvas: HTMLCanvasElement,
   buffer: AudioBuffer | null,
   currentPositionSec: number,
-  windowDurationSec: number, // ~8s
+  windowDurationSec: number, // track-time window (~8s * playbackRate)
   beatLines: BeatGridLine[],
   deckColor: string,
   hotCueSec?: number | null,
-  loopRegion?: { inSec: number; outSec: number; active: boolean } | null
+  loopRegion?: { inSec: number; outSec: number; active: boolean } | null,
+  crossDeckGuide?: CrossDeckBeatGuide | null
 ) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -215,16 +247,27 @@ export function drawBeatViewWaveform(
     }
   }
 
-  // Draw beat grid lines
+  // Draw beat grid lines + solid inverted triangles for this deck
   for (const line of beatLines) {
     const lineX = ((line.trackTimeSec - startTime) / windowDurationSec) * w;
     if (lineX >= 0 && lineX <= w) {
       if (line.isDownbeat) {
         ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
-        ctx.fillRect(Math.floor(lineX) - 1, 0, 2, h);
+        ctx.fillRect(Math.floor(lineX) - 1, 8, 2, h - 8);
       } else {
         ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
-        ctx.fillRect(Math.floor(lineX), 0, 1, h);
+        ctx.fillRect(Math.floor(lineX), 6, 1, h - 6);
+      }
+      drawInvertedTriangle(ctx, lineX, line.isDownbeat, deckColor, true);
+    }
+  }
+
+  // Draw other deck's hollow/outline inverted triangles (overlaps solid triangle when beat-matched)
+  if (crossDeckGuide && crossDeckGuide.realWindowSec > 0) {
+    for (const b of crossDeckGuide.beats) {
+      const bx = centerX + (b.realOffsetSec / crossDeckGuide.realWindowSec) * w;
+      if (bx >= 0 && bx <= w) {
+        drawInvertedTriangle(ctx, bx, b.isDownbeat, crossDeckGuide.color, false);
       }
     }
   }

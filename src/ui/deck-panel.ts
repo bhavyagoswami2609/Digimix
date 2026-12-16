@@ -173,12 +173,48 @@ export class DeckPanelUI {
     // Draw overview waveform
     drawOverviewWaveform(this.overviewCanvas, peaks, progress, this.deckColor, hotCueProgress, loopProgress);
 
-    // Draw beat view waveform (~8s window)
+    // Draw beat view waveform (~8s real-time window, scaled by playbackRate so beat spacing reflects tempo)
+    const realWindowSec = 8.0;
+    const thisRate = node.getActualPlaybackRate() || tempoCurve(state.tempo).playbackRate || 1.0;
+    const trackWindowSec = realWindowSec * thisRate;
+
     const beatLines = state.baseBpm
-      ? getVisibleBeatLines(currentPos, 8.0, state.baseBpm, state.firstBeatOffsetSec)
+      ? getVisibleBeatLines(currentPos, trackWindowSec, state.baseBpm, state.firstBeatOffsetSec)
       : [];
 
-    drawBeatViewWaveform(this.beatviewCanvas, buffer, currentPos, 8.0, beatLines, this.deckColor, state.hotCueSec, loopRegion);
+    const otherDeckId: DeckId = this.deckId === 'A' ? 'B' : 'A';
+    const otherNode = audioEngine.getDeck(otherDeckId);
+    const otherState = appStore.getState().decks[otherDeckId];
+    const otherPos = otherNode ? otherNode.getCurrentPosition() : otherState.currentPositionSec;
+    const otherRate = otherNode
+      ? (otherNode.getActualPlaybackRate() || 1.0)
+      : (tempoCurve(otherState.tempo).playbackRate || 1.0);
+    const otherColor = otherDeckId === 'A' ? '#E8793A' : '#4FA3D1';
+    const otherBeatLines = otherState.baseBpm
+      ? getVisibleBeatLines(otherPos, realWindowSec * otherRate, otherState.baseBpm, otherState.firstBeatOffsetSec)
+      : [];
+    const crossDeckGuide = otherState.baseBpm
+      ? {
+          color: otherColor,
+          realWindowSec,
+          beats: otherBeatLines.map((b) => ({
+            realOffsetSec: (b.trackTimeSec - otherPos) / otherRate,
+            isDownbeat: b.isDownbeat
+          }))
+        }
+      : null;
+
+    drawBeatViewWaveform(
+      this.beatviewCanvas,
+      buffer,
+      currentPos,
+      trackWindowSec,
+      beatLines,
+      this.deckColor,
+      state.hotCueSec,
+      loopRegion,
+      crossDeckGuide
+    );
   }
 
   update(deckState: DeckState) {
