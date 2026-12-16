@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { calculateBeatLengthSec, calculateBeatPhase, getVisibleBeatLines, snapToNearestBeat, snapPositionToOtherBeatPhase } from '../src/audio/beatgrid.ts';
+import { refineFirstBeatOffset } from '../src/audio/bpm.ts';
 import { computeSmartSyncTempo, computeBeatAlignment, computeMatchReadout } from '../src/audio/sync.ts';
 
 describe('Beatgrid and Phase', () => {
@@ -109,5 +110,27 @@ describe('Hot Cue Latency Compensation', () => {
     const snapped = snapPositionToOtherBeatPhase(1.0, 120, 0, 2.15, 120, 0);
     expect(snapped).toBeCloseTo(1.15, 5);
     expect(calculateBeatPhase(snapped, 120, 0)).toBeCloseTo(calculateBeatPhase(2.15, 120, 0), 5);
+  });
+
+  it('refineFirstBeatOffset skips leading silence gap and anchors beat 1 to first audio volume', () => {
+    const sr = 8000;
+    const durationSec = 5.0;
+    const data = new Float32Array(sr * durationSec);
+    // 1.25s of flat silence, then 120 BPM (0.5s) beat pulses starting at t = 1.25s
+    for (let k = 0; k < 7; k++) {
+      const startSample = Math.floor((1.25 + k * 0.5) * sr);
+      for (let i = 0; i < 200; i++) {
+        data[startSample + i] = 0.8 * Math.exp(-i / 60);
+      }
+    }
+    const fakeBuffer = {
+      sampleRate: sr,
+      duration: durationSec,
+      length: data.length,
+      getChannelData: () => data
+    } as unknown as AudioBuffer;
+
+    const firstBeat = refineFirstBeatOffset(fakeBuffer, 120, 0.25);
+    expect(Math.abs(firstBeat - 1.25)).toBeLessThan(0.02);
   });
 });
